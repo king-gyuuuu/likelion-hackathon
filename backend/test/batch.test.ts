@@ -10,12 +10,12 @@ import {
   type ExtractedFields,
 } from "../../shared/api-types.js";
 import { createApp } from "../src/app.js";
-import type { DocumentExtractor } from "../src/extraction/claude.js";
+import type { DocumentExtractor } from "../src/extraction/types.js";
 import { FileService } from "../src/service.js";
 import { Store } from "../src/store.js";
 import { certificateJpeg, fields, transcriptPdf } from "./fixtures.js";
 
-/** Claude 대신 파일 이름으로 정해 둔 값을 돌려주는 가짜 추출기 (API 키·비용 없이 테스트) */
+/** Gemini 대신 파일 이름으로 정해 둔 값을 돌려주는 가짜 추출기 (API 키·비용 없이 테스트) */
 class FakeExtractor implements DocumentExtractor {
   constructor(private readonly byName: Record<string, ExtractedFields | Error>) {}
   async extract({ originalName }: { originalName: string }): Promise<ExtractedFields> {
@@ -175,7 +175,7 @@ describe("API 키가 없을 때", () => {
       await new Promise((r) => setTimeout(r, 50));
     }
     expect(detail!.crossCheck.status).toBe("unavailable");
-    expect(detail!.crossCheck.message).toContain("ANTHROPIC_API_KEY");
+    expect(detail!.crossCheck.message).toContain("GEMINI_API_KEY");
     expect(detail!.files[0].summary?.verdict).toBe("suspected");
     await rm(dir, { recursive: true, force: true });
   });

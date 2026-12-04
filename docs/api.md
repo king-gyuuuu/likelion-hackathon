@@ -10,7 +10,7 @@
 
 검사는 두 단계예요. 지원자 한 명의 서류를 **묶음(batch)** 으로 올리면 두 단계가 동시에 돌아요.
 
-- **1차 교차검증:** AI(Claude)가 서류에서 이름·날짜·성적을 읽고, 코드가 서류끼리 맞춰 봐요. 이력서 졸업일과 졸업증명서 졸업일 비교, 평점 재계산 같은 것들이에요. → `GET /api/batches/:batchId`
+- **1차 교차검증:** AI(Gemini)가 서류에서 이름·날짜·성적을 읽고, 코드가 서류끼리 맞춰 봐요. 이력서 졸업일과 졸업증명서 졸업일 비교, 평점 재계산 같은 것들이에요. → `GET /api/batches/:batchId`
 - **2차 위조 판별:** 파일 한 장씩 편집 흔적을 찾아요. → `GET /api/files/:fileId`
 
 ```
@@ -25,7 +25,7 @@ GET  /api/files/:fileId/content   → 미리보기용 원본
 DELETE /api/files/:fileId         → 원본·결과 즉시 삭제
 ```
 
-서버에 `ANTHROPIC_API_KEY`가 없으면 1차 교차검증만 꺼지고 `crossCheck.status`가 `"unavailable"`로 와요. 2차 판별은 그대로 동작해요.
+서버에 `GEMINI_API_KEY`가 없으면 1차 교차검증만 꺼지고 `crossCheck.status`가 `"unavailable"`로 와요. 2차 판별은 그대로 동작해요.
 
 ## 세션
 

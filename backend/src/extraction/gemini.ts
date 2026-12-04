@@ -1,0 +1,91 @@
+import { ApiError, GoogleGenAI, type Part } from "@google/genai";
+import { z } from "zod";
+import type { ExtractedFields } from "../../../shared/api-types.js";
+import {
+  EXTRACTION_INSTRUCTIONS,
+  ExtractionError,
+  ExtractionSchema,
+  docxText,
+  type DocumentExtractor,
+  type ExtractionInput,
+} from "./types.js";
+
+/** 무료 등급에서 쓸 수 있는 모델. AI Studio 에서 다른 모델을 쓰려면 GEMINI_MODEL 로 바꾼다 */
+export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+
+const { $schema: _ignored, ...RESPONSE_SCHEMA } = z.toJSONSchema(ExtractionSchema) as Record<string, unknown>;
+
+export class GeminiExtractor implements DocumentExtractor {
+  private readonly ai: GoogleGenAI;
+
+  constructor(
+    apiKey: string,
+    readonly model = DEFAULT_GEMINI_MODEL,
+  ) {
+    this.ai = new GoogleGenAI({ apiKey });
+  }
+
+  async extract(input: ExtractionInput, signal: AbortSignal): Promise<ExtractedFields> {
+    let text: string | undefined;
+    try {
+      const response = await this.ai.models.generateContent({
+        model: this.model,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              ...(await documentParts(input)),
+              { text: `파일 이름: ${input.originalName}\n이 서류의 값을 옮겨 적어 줘.` },
+            ],
+          },
+        ],
+        config: {
+          systemInstruction: EXTRACTION_INSTRUCTIONS,
+          responseMimeType: "application/json",
+          responseJsonSchema: RESPONSE_SCHEMA,
+          temperature: 0,
+          abortSignal: signal,
+        },
+      });
+      text = response.text;
+    } catch (err) {
+      throw toExtractionError(err);
+    }
+
+    if (!text) throw new ExtractionError("AI가 서류 내용을 돌려주지 않았어요. 다시 검사해 주세요.");
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch (err) {
+      throw new ExtractionError("AI 응답을 해석하지 못했어요. 다시 검사해 주세요.", { cause: err });
+    }
+    const parsed = ExtractionSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new ExtractionError("AI가 읽은 값의 형식이 맞지 않아요. 다시 검사해 주세요.", { cause: parsed.error });
+    }
+    return parsed.data;
+  }
+}
+
+async function documentParts(input: ExtractionInput): Promise<Part[]> {
+  if (input.kind === "document") return [{ text: `<document>\n${await docxText(input.buf)}\n</document>` }];
+  return [{ inlineData: { mimeType: input.mimeType, data: input.buf.toString("base64") } }];
+}
+
+function toExtractionError(err: unknown): ExtractionError {
+  if (err instanceof ApiError) {
+    if (err.status === 429) {
+      return new ExtractionError(
+        "Gemini 무료 사용량을 다 썼어요. 잠시 뒤에 다시 검사하거나, 내일 다시 시도해 주세요.",
+        { cause: err },
+      );
+    }
+    if (err.status === 400 || err.status === 401 || err.status === 403) {
+      return new ExtractionError("Gemini API 키나 설정에 문제가 있어요. 서버 설정을 확인해 주세요.", { cause: err });
+    }
+    if (err.status === 404) {
+      return new ExtractionError("설정한 Gemini 모델을 찾을 수 없어요. GEMINI_MODEL 값을 확인해 주세요.", { cause: err });
+    }
+  }
+  return new ExtractionError("서류 내용을 읽지 못했어요. 다시 검사하거나 더 선명한 파일로 교체해 주세요.", { cause: err });
+}

@@ -1,5 +1,3 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import JSZip from "jszip";
 import { z } from "zod";
 import type { ExtractedFields, FileKind } from "../../../shared/api-types.js";
@@ -16,13 +14,22 @@ export interface DocumentExtractor {
   extract(input: ExtractionInput, signal: AbortSignal): Promise<ExtractedFields>;
 }
 
+/** 사용자에게 보여 줄 수 있는 이유가 담긴 읽기 실패 */
+export class ExtractionError extends Error {
+  constructor(readonly userMessage: string, options?: { cause?: unknown }) {
+    super(userMessage, options);
+  }
+}
+
 const DateText = z
   .string()
   .nullable()
   .describe('"YYYY-MM-DD", 일을 모르면 "YYYY-MM". 서류에 없으면 null');
 
-const ExtractionSchema = z.object({
-  docType: z.enum(["resume", "graduation", "transcript", "career", "license", "language", "other"]),
+export const ExtractionSchema = z.object({
+  docType: z
+    .enum(["resume", "graduation", "transcript", "career", "license", "language", "other"])
+    .describe("resume=이력서, graduation=졸업증명서, transcript=성적증명서, career=경력증명서, license=자격증, language=어학성적"),
   name: z.string().nullable(),
   birthDate: DateText,
   documentNumber: z.string().nullable().describe("발급번호·문서확인번호"),
@@ -67,9 +74,9 @@ const ExtractionSchema = z.object({
     })
     .nullable()
     .describe("성적증명서일 때만. 아니면 null"),
-});
+}) satisfies z.ZodType<ExtractedFields>;
 
-const SYSTEM = `너는 채용 서류에서 값을 옮겨 적는 도우미야.
+export const EXTRACTION_INSTRUCTIONS = `너는 채용 서류에서 값을 옮겨 적는 도우미야.
 - 서류에 실제로 적힌 값만 그대로 옮겨. 추측하거나 계산하거나 고치지 마. 없는 값은 null, 없는 목록은 빈 배열.
 - 날짜는 "YYYY-MM-DD", 일이 없으면 "YYYY-MM"으로 바꿔 적어.
 - 이력서면 학력·경력·자격증·어학 항목을 모두 목록에 넣어.
@@ -77,65 +84,8 @@ const SYSTEM = `너는 채용 서류에서 값을 옮겨 적는 도우미야.
 - 성적증명서는 education 과 transcript 를 채우고, 과목은 빠짐없이 전부 넣어.
 - 서류가 위조인지는 판단하지 마. 값만 옮겨.`;
 
-export class ClaudeExtractor implements DocumentExtractor {
-  private readonly client = new Anthropic();
-
-  async extract(input: ExtractionInput, signal: AbortSignal): Promise<ExtractedFields> {
-    const response = await this.client.beta.messages.parse(
-      {
-        model: "claude-opus-5-5",
-        max_tokens: 16000,
-        output_config: { effort: "medium", format: betaZodOutputFormat(ExtractionSchema) },
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        system: SYSTEM,
-        messages: [
-          {
-            role: "user",
-            content: [
-              ...(await documentContent(input)),
-              { type: "text", text: `파일 이름: ${input.originalName}\n이 서류의 값을 옮겨 적어 줘.` },
-            ],
-          },
-        ],
-      },
-      { signal },
-    );
-
-    if (response.stop_reason === "refusal") {
-      throw new Error(`서류 읽기가 거절됐어요 (${response.stop_details?.category ?? "unknown"})`);
-    }
-    if (!response.parsed_output) {
-      throw new Error(`서류 읽기 결과를 해석하지 못했어요 (stop_reason: ${response.stop_reason})`);
-    }
-    return response.parsed_output;
-  }
-}
-
-type ContentBlock = Anthropic.Beta.BetaContentBlockParam;
-
-async function documentContent(input: ExtractionInput): Promise<ContentBlock[]> {
-  const data = input.buf.toString("base64");
-  if (input.kind === "pdf") {
-    return [{ type: "document", source: { type: "base64", media_type: "application/pdf", data } }];
-  }
-  if (input.kind === "image") {
-    return [
-      {
-        type: "image",
-        source: {
-          type: "base64",
-          media_type: input.mimeType as "image/jpeg" | "image/png" | "image/webp",
-          data,
-        },
-      },
-    ];
-  }
-  return [{ type: "text", text: `<document>\n${await docxText(input.buf)}\n</document>` }];
-}
-
 /** Word 본문을 글자로 꺼낸다. 변경 추적으로 지운 글자는 빼고 최종본만 */
-async function docxText(buf: Buffer): Promise<string> {
+export async function docxText(buf: Buffer): Promise<string> {
   const zip = await JSZip.loadAsync(buf);
   const xml = (await zip.file("word/document.xml")?.async("string")) ?? "";
   return xml

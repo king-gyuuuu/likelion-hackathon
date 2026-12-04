@@ -6,7 +6,7 @@ import type {
 } from "../../shared/api-types.js";
 import { analyze } from "./analysis/index.js";
 import { runCrossChecks, summarize, type DocInput } from "./crosscheck.js";
-import type { DocumentExtractor } from "./extraction/claude.js";
+import { ExtractionError, type DocumentExtractor } from "./extraction/types.js";
 import type { Batch, Store, StoredFile } from "./store.js";
 
 export interface ServiceOptions {
@@ -116,7 +116,13 @@ export class FileService {
         ex.error =
           err instanceof TimeoutError
             ? { code: "EXTRACTION_TIMEOUT", message: "서류 내용을 읽는 데 시간이 너무 오래 걸렸어요. 다시 검사해 주세요." }
-            : { code: "EXTRACTION_FAILED", message: "서류 내용을 읽지 못했어요. 다시 검사하거나 더 선명한 파일로 교체해 주세요." };
+            : {
+                code: "EXTRACTION_FAILED",
+                message:
+                  err instanceof ExtractionError
+                    ? err.userMessage
+                    : "서류 내용을 읽지 못했어요. 다시 검사하거나 더 선명한 파일로 교체해 주세요.",
+              };
         console.error(`[extraction] ${file.fileId} 실패:`, err);
       })
       .finally(() => {
@@ -152,7 +158,7 @@ export class FileService {
     if (!this.crossCheckEnabled) {
       return {
         status: "unavailable",
-        message: "서류 내용을 읽는 AI 기능이 꺼져 있어 교차검증을 하지 않았어요. (서버에 ANTHROPIC_API_KEY 필요)",
+        message: "서류 내용을 읽는 AI 기능이 꺼져 있어 교차검증을 하지 않았어요. (서버에 GEMINI_API_KEY 필요)",
         documents,
         checks: [],
         summary: empty,

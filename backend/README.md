@@ -21,15 +21,22 @@ npm run dev      # http://localhost:4000 (코드 바꾸면 자동 재시작)
 
 | 이름 | 설명 |
 |---|---|
-| `ANTHROPIC_API_KEY` | 1차 교차검증(서류 읽기)에 필요. 없으면 교차검증만 꺼지고 2차 판별은 동작 |
+| `GEMINI_API_KEY` | 1차 교차검증(서류 읽기)에 필요. [Google AI Studio](https://aistudio.google.com)에서 무료로 발급. 없으면 교차검증만 꺼지고 2차 판별은 동작 |
+| `GEMINI_MODEL` | 기본 `gemini-2.5-flash`. AI Studio에서 쓸 수 있는 다른 모델로 바꿀 수 있어요 |
 | `PORT` | 기본 4000 |
 | `UPLOAD_DIR` | 기본 `data/uploads`, 서버 시작 때 비움 |
 
 ```bash
-ANTHROPIC_API_KEY=sk-ant-... npm run dev
+cp .env.example .env   # 그리고 .env 에 GEMINI_API_KEY 채우기
+npm run dev            # 서버가 .env 를 자동으로 읽어요
 ```
 
-키는 코드나 커밋에 넣지 말고 실행할 때만 넣어 주세요 (`.env`는 `.gitignore`에 들어 있어요).
+키는 코드나 커밋에 넣지 마세요. `.env`는 `.gitignore`에 들어 있어서 GitHub에 올라가지 않아요.
+
+**무료 등급 주의**
+- 하루·분당 호출 횟수 제한이 있고 자주 바뀌어요. 서류 1장 = 호출 1번이에요. 남은 양은 AI Studio에서 확인하세요.
+- 다 쓰면 결과에 "Gemini 무료 사용량을 다 썼어요"가 나와요. 시연 직전에 너무 많이 돌리지 마세요.
+- 무료 등급은 입력한 내용이 Google 서비스 개선에 쓰일 수 있어요. **가상 샘플 서류만** 넣으세요.
 
 ## 구조
 
@@ -41,7 +48,8 @@ src/
   service.ts         백그라운드 분석 실행 (60초 제한), 삭제, 만료 정리
   validation.ts      파일 형식 판별(내용 기준), 빈 파일·암호 PDF·손상 파일 거부
   extraction/
-    claude.ts        1차: Claude(claude-opus-5-5)가 서류에서 이름·날짜·성적을 구조화해 읽음
+    types.ts         읽어 낼 값의 형식(스키마)과 AI에게 주는 지시
+    gemini.ts        1차: Gemini가 서류에서 이름·날짜·성적을 JSON으로 읽음
   crosscheck.ts      1차: 읽은 값을 코드로 대조·재계산 (졸업일, 경력, 자격증, 어학, 평점 재계산 등)
   analysis/          2차: 파일별 위조 흔적
     index.ts         근거 → 위험 점수 → 판별·신뢰도
@@ -55,7 +63,7 @@ test/
 
 ## 1차 교차검증: AI와 코드의 역할 분담
 
-| AI (Claude) | 코드 | 사람 |
+| AI (Gemini) | 코드 | 사람 |
 |---|---|---|
 | 서류에 적힌 값을 그대로 옮겨 적기 (위조 판단은 시키지 않음) | 서류끼리 날짜·이름 대조, 평점·학점 재계산, 기간 겹침 계산 | AI가 읽은 값이 원본과 같은지 확인, 불일치 건 소명 요청, 최종 판단 |
 
