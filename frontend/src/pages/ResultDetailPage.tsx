@@ -1,5 +1,5 @@
 // 결과 상세 화면 (FEAT-004, FEAT-005, SPEC-003 / 와이어프레임 06)
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { getResult } from '../api/client';
 import { ApiError } from '../api/errors';
@@ -20,10 +20,16 @@ export default function ResultDetailPage() {
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [retrying, setRetrying] = useState(false);
 
+  // 가장 최근 요청의 응답만 반영한다 (다른 파일로 이동했을 때 옛 결과가 덮어쓰지 않게).
+  const requestSeq = useRef(0);
+
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current;
     try {
-      setState({ kind: 'ok', result: await getResult(fileId) });
+      const result = await getResult(fileId);
+      if (seq === requestSeq.current) setState({ kind: 'ok', result });
     } catch (e) {
+      if (seq !== requestSeq.current) return;
       if (e instanceof ApiError && e.isAccessDenied) setState({ kind: 'denied' });
       else if (e instanceof ApiError && e.code === 'NOT_COMPLETED') setState({ kind: 'not_completed' });
       else setState({ kind: 'error' });
@@ -66,7 +72,7 @@ export default function ResultDetailPage() {
         />
       )}
 
-      {state.kind === 'ok' && <ResultView result={state.result} />}
+      {state.kind === 'ok' && <ResultView key={state.result.fileId} result={state.result} />}
 
       <div className="page-foot">
         <Link to="/results" className="text-link">검사 자료 목록으로</Link>

@@ -1,5 +1,5 @@
 // 결과 목록 화면 (FEAT-007, FEAT-010, SPEC-004 / 와이어프레임 05, 07)
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { deleteFile, listFiles } from '../api/client';
 import { ApiError } from '../api/errors';
@@ -39,15 +39,27 @@ export default function ResultListPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteFailed, setDeleteFailed] = useState<InspectionFile | null>(null);
 
+  // 가장 최근 요청의 응답만 반영한다 (늦게 도착한 옛 응답이 새 목록을 덮지 않게).
+  const requestSeq = useRef(0);
+  // 삭제에 성공한 파일. 삭제 전에 출발한 폴링 응답이 다시 보여주지 않게 거른다.
+  const deletedIds = useRef(new Set<string>());
+
   const load = useCallback(
     async (silent = false) => {
+      const seq = ++requestSeq.current;
       if (!silent) setLoading(true);
       try {
-        // 업로드한 순서대로 배치한다 (FEAT-007). 같은 시각이면 서버 순서를 유지한다.
         const list = await listFiles();
-        setFiles([...list].sort((a, b) => Date.parse(a.uploadedAt) - Date.parse(b.uploadedAt)));
+        if (seq !== requestSeq.current) return;
+        // 업로드한 순서대로 배치한다 (FEAT-007). 같은 시각이면 서버 순서를 유지한다.
+        setFiles(
+          list
+            .filter((f) => !deletedIds.current.has(f.fileId))
+            .sort((a, b) => Date.parse(a.uploadedAt) - Date.parse(b.uploadedAt)),
+        );
         setLoadError(false);
       } catch (e) {
+        if (seq !== requestSeq.current) return;
         if (e instanceof ApiError && e.code === 'SESSION_MISSING') {
           // 검사 세션이 없으면 볼 수 있는 결과가 없다.
           setFiles([]);
@@ -56,7 +68,7 @@ export default function ResultListPage() {
           setLoadError(true);
         }
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent && seq === requestSeq.current) setLoading(false);
       }
     },
     [],
@@ -83,19 +95,23 @@ export default function ResultListPage() {
     };
   }, [files]);
 
+  function removeFromList(fileId: string) {
+    deletedIds.current.add(fileId);
+    setFiles((prev) => prev?.filter((f) => f.fileId !== fileId) ?? prev);
+    setDeleteFailed(null);
+  }
+
   async function handleDelete(file: InspectionFile) {
     if (deletingId) return;
     setDeletingId(file.fileId);
     try {
       await deleteFile(file.fileId);
       // 서버 삭제가 성공한 뒤에만 목록에서 지운다 (실패를 성공처럼 보이지 않게).
-      setFiles((prev) => prev?.filter((f) => f.fileId !== file.fileId) ?? prev);
-      setDeleteFailed(null);
+      removeFromList(file.fileId);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'NOT_FOUND') {
         // 이미 삭제된 파일이면 목록에서도 지운다.
-        setFiles((prev) => prev?.filter((f) => f.fileId !== file.fileId) ?? prev);
-        setDeleteFailed(null);
+        removeFromList(file.fileId);
       } else {
         setDeleteFailed(file);
       }
