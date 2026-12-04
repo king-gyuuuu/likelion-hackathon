@@ -67,6 +67,8 @@ export function createApp({ service, uploadDir }: AppOptions) {
       crossCheck: service.crossCheckEnabled ? "켜짐 (Gemini)" : "꺼짐 (GEMINI_API_KEY 없음)",
       note: "화면은 프론트엔드 주소에서 보세요. 이 주소는 /api/... 로 데이터만 주고받아요.",
       health: "/api/health",
+      // Render 가 넣어 주는 배포 커밋. 재배포가 끝났는지 확인할 때 쓴다
+      version: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? "local",
     });
   });
 

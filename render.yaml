@@ -13,6 +13,13 @@ services:
     startCommand: cd backend && npm start
     healthCheckPath: /api/health
     autoDeploy: true
+    # 백엔드에 관련된 파일이 바뀔 때만 다시 배포한다.
+    # 재배포하면 메모리에 있던 업로드·결과가 사라지니, 프론트나 문서만 바꾼 푸시로는 재배포하지 않는다
+    buildFilter:
+      paths:
+        - backend/**
+        - shared/**
+        - render.yaml
     envVars:
       - key: NODE_VERSION
         value: "22"
