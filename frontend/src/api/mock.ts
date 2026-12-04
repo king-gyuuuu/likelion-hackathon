@@ -3,6 +3,11 @@
 // 오류 화면 시연: 주소 뒤에 ?mock=list-fail | detail-fail | delete-fail | upload-fail | empty | denied
 import type {
   AnalysisResult,
+  Finding,
+  InspectionStage,
+  StageResult,
+  SuspiciousRegion,
+  Verdict,
   BatchDetailResponse,
   BatchSummary,
   CrossCheckResult,
@@ -80,10 +85,52 @@ function fileItem(batchId: string, name: string, kind: FileKind, mimeType: strin
   };
 }
 
-function complete(f: StoredFile, result: Omit<AnalysisResult, 'isMock' | 'analyzedAt' | 'notice'>) {
-  f.result = { ...result, isMock: true, analyzedAt: new Date().toISOString(), notice: NOTICE };
+/** 가짜 근거. stage를 안 적으면 2차(편집 흔적) 근거로 본다. */
+type MockFinding = Omit<Finding, 'stage'> & { stage?: InspectionStage };
+interface MockResult {
+  /** 2차(편집 프로그램) 판별 */
+  verdict: Verdict;
+  confidence: number;
+  explanations: MockFinding[];
+  regions: SuspiciousRegion[];
+  /** 3차(AI) 판별. 없으면 위조 가능성 낮음 */
+  ai?: { verdict: Verdict; confidence: number; explanations: MockFinding[] };
+}
+
+/** 실제 서버처럼 2차·3차 단계별 결과와 종합 결과를 만든다. */
+function complete(f: StoredFile, r: MockResult) {
+  const editing: StageResult = {
+    verdict: r.verdict,
+    confidence: r.confidence,
+    explanations: r.explanations.map((e) => ({ ...e, stage: e.stage ?? 'editing' })),
+    regions: r.regions,
+  };
+  const ai: StageResult = {
+    verdict: r.ai?.verdict ?? 'low_risk',
+    confidence: r.ai?.confidence ?? 80,
+    explanations: (r.ai?.explanations ?? [
+      { code: 'AI_NO_TRACE', severity: 'info', source: 'metadata', message: 'AI로 만들거나 고친 흔적을 찾지 못했어요.' },
+    ]).map((e) => ({ ...e, stage: 'ai' as const })),
+    regions: [],
+  };
+  // 둘 중 하나라도 위조 의심이면 종합도 위조 의심 (shared/api-types.ts 설명과 같게)
+  const suspected = editing.verdict === 'suspected' || ai.verdict === 'suspected';
+  const verdict: Verdict = suspected ? 'suspected' : 'low_risk';
+  const confidence = suspected
+    ? Math.max(...[editing, ai].filter((s) => s.verdict === 'suspected').map((s) => s.confidence))
+    : Math.min(editing.confidence, ai.confidence);
+  f.result = {
+    verdict,
+    confidence,
+    explanations: [...editing.explanations, ...ai.explanations],
+    regions: [...editing.regions, ...ai.regions],
+    stages: { editing, ai },
+    isMock: true,
+    analyzedAt: new Date().toISOString(),
+    notice: NOTICE,
+  };
   f.item.status = 'completed';
-  f.item.summary = { verdict: result.verdict, confidence: result.confidence };
+  f.item.summary = { verdict, confidence, stages: { editing: editing.verdict, ai: ai.verdict } };
 }
 
 function summarize(s: Session, b: Batch): BatchSummary {
@@ -92,6 +139,8 @@ function summarize(s: Session, b: Batch): BatchSummary {
     ...b.summary,
     fileCount: files.length,
     suspectedCount: files.filter((f) => f.item.summary?.verdict === 'suspected').length,
+    editingSuspectedCount: files.filter((f) => f.item.summary?.stages.editing === 'suspected').length,
+    aiSuspectedCount: files.filter((f) => f.item.summary?.stages.ai === 'suspected').length,
     crossCheckStatus: b.crossCheck.status,
     mismatchCount: b.crossCheck.summary.mismatch,
     reviewCount: b.crossCheck.summary.review,
@@ -124,7 +173,7 @@ function seed(s: Session) {
   c.item.error = { code: 'ANALYSIS_TIMEOUT', message: '분석이 60초 안에 끝나지 않았어요. 다시 검사하거나 파일을 교체해 주세요.' };
   s.files.push(a, b, c);
   s.batches.push({
-    summary: { batchId, label: '예시 지원자 (가짜 데이터)', createdAt: new Date().toISOString(), fileCount: 0, suspectedCount: 0, crossCheckStatus: 'completed', mismatchCount: 0, reviewCount: 0 },
+    summary: { batchId, label: '예시 지원자 (가짜 데이터)', createdAt: new Date().toISOString(), fileCount: 0, suspectedCount: 0, editingSuspectedCount: 0, aiSuspectedCount: 0, crossCheckStatus: 'completed', mismatchCount: 0, reviewCount: 0 },
     crossCheck: {
       status: 'completed',
       message: null,
@@ -180,7 +229,7 @@ export async function uploadFiles(token: string | null, files: File[], batchId: 
   if (batchId && !batch) throw new ApiError('NOT_FOUND', '결과가 없거나 이미 삭제됐어요.', 404);
   if (!batch) {
     batch = {
-      summary: { batchId: uid(), label: null, createdAt: new Date().toISOString(), fileCount: 0, suspectedCount: 0, crossCheckStatus: 'unavailable', mismatchCount: 0, reviewCount: 0 },
+      summary: { batchId: uid(), label: null, createdAt: new Date().toISOString(), fileCount: 0, suspectedCount: 0, editingSuspectedCount: 0, aiSuspectedCount: 0, crossCheckStatus: 'unavailable', mismatchCount: 0, reviewCount: 0 },
       crossCheck: { status: 'unavailable', message: '가짜 데이터 모드에서는 1차 교차검증을 하지 않아요.', documents: [], checks: [], summary: { match: 0, mismatch: 0, review: 0, skipped: 0 }, notice: '' },
     };
     s.batches.push(batch);
