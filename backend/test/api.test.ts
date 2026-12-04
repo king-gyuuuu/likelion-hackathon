@@ -193,6 +193,8 @@ describe("위조 판별", () => {
       ["1.pdf", "completed", "suspected"],
       ["2.jpg", "completed", "low_risk"],
     ]);
+    expect(res.body.files[0].summary.riskLevel).toBe("high");
+    expect(res.body.files[1].summary.riskScore).toBe(0);
   });
 });
 

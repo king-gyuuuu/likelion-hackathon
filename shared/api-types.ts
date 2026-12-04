@@ -89,8 +89,18 @@ export interface Finding {
   stage: InspectionStage;
 }
 
+/**
+ * 위험도 구간. 화면 표시용
+ * low: 0~39 (위조 가능성 낮음), suspicious: 40~69 (위조 의심), high: 70~100 (강한 위조 의심)
+ */
+export type RiskLevel = "low" | "suspicious" | "high";
+
 export interface StageResult {
   verdict: Verdict;
+  /** 0~100. 높을수록 위험. 찾은 근거의 점수 합 (40 이상이면 위조 의심) */
+  riskScore: number;
+  riskLevel: RiskLevel;
+  /** @deprecated 표시된 판정에 대한 확신도라 헷갈린다. 화면에는 riskScore 를 쓰세요 */
   confidence: number;
   /** 항상 1개 이상 */
   explanations: Finding[];
@@ -114,7 +124,10 @@ export interface SuspiciousRegion {
 export interface AnalysisResult {
   /** 2차·3차를 합친 종합 결과. 둘 중 하나라도 위조 의심이면 위조 의심 */
   verdict: Verdict;
-  /** 0~100. 표시된 판별 결과에 대한 분석기의 확신 정도 */
+  /** 0~100. 높을수록 위험. 2차·3차 중 더 위험한 쪽의 점수 */
+  riskScore: number;
+  riskLevel: RiskLevel;
+  /** @deprecated 표시된 판정에 대한 확신도라 헷갈린다. 화면에는 riskScore 를 쓰세요 */
   confidence: number;
   /** 항상 1개 이상. 2차·3차 근거를 모두 담는다 (각 근거의 stage 로 구분) */
   explanations: Finding[];
@@ -143,6 +156,10 @@ export interface FileItem {
   /** status 가 completed 일 때만 있다 */
   summary: {
     verdict: Verdict;
+    /** 0~100. 높을수록 위험 */
+    riskScore: number;
+    riskLevel: RiskLevel;
+    /** @deprecated 화면에는 riskScore 를 쓰세요 */
     confidence: number;
     /** 단계별 판별 (2차 editing, 3차 ai) */
     stages: Record<InspectionStage, Verdict>;

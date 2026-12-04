@@ -3,6 +3,7 @@ import type {
   FileKind,
   Finding,
   InspectionStage,
+  RiskLevel,
   Severity,
   StageResult,
 } from "../../../shared/api-types.js";
@@ -38,12 +39,19 @@ function stageOf(f: RawFinding): InspectionStage {
  * 근거별 가중치를 더해 위험 점수(0~100)를 만들고 이진 결과와 신뢰도로 바꾼다.
  * 신뢰도는 "표시된 결과"에 대한 확신이라, 위험 점수가 기준선에서 멀수록 높다.
  */
-function judge(findings: Finding[]): { verdict: StageResult["verdict"]; confidence: number } {
-  const risk = Math.min(100, findings.reduce((s, f) => s + WEIGHT[f.severity], 0));
-  const verdict = risk >= SUSPECT_THRESHOLD ? "suspected" : "low_risk";
+function judge(findings: Finding[]): Pick<StageResult, "verdict" | "riskScore" | "riskLevel" | "confidence"> {
+  const riskScore = Math.min(100, findings.reduce((s, f) => s + WEIGHT[f.severity], 0));
+  const verdict = riskScore >= SUSPECT_THRESHOLD ? "suspected" : "low_risk";
   const confidence =
-    verdict === "suspected" ? Math.min(95, 60 + (risk - SUSPECT_THRESHOLD)) : Math.max(55, 90 - risk);
-  return { verdict, confidence };
+    verdict === "suspected" ? Math.min(95, 60 + (riskScore - SUSPECT_THRESHOLD)) : Math.max(55, 90 - riskScore);
+  return { verdict, riskScore, riskLevel: riskLevelOf(riskScore), confidence };
+}
+
+/** 0~39 낮음, 40~69 의심, 70 이상 강한 의심 */
+export function riskLevelOf(score: number): RiskLevel {
+  if (score >= 70) return "high";
+  if (score >= SUSPECT_THRESHOLD) return "suspicious";
+  return "low";
 }
 
 const bySeverity = (a: Finding, b: Finding) => WEIGHT[b.severity] - WEIGHT[a.severity];
@@ -82,10 +90,15 @@ export function score({ findings, regions }: AnalyzerOutput): AnalysisResult {
 
   // 종합: 둘 중 하나라도 위조 의심이면 위조 의심, 확신은 위조 의심 단계 중 가장 높은 값
   const suspected = Object.values(stages).filter((s) => s.verdict === "suspected");
-  const overall =
-    suspected.length > 0
+  // 위험도는 두 단계 중 더 위험한 쪽을 따른다 (40 이상이면 위조 의심이라 판정과 항상 맞는다)
+  const riskScore = Math.max(stages.editing.riskScore, stages.ai.riskScore);
+  const overall = {
+    riskScore,
+    riskLevel: riskLevelOf(riskScore),
+    ...(suspected.length > 0
       ? { verdict: "suspected" as const, confidence: Math.max(...suspected.map((s) => s.confidence)) }
-      : { verdict: "low_risk" as const, confidence: Math.min(stages.editing.confidence, stages.ai.confidence) };
+      : { verdict: "low_risk" as const, confidence: Math.min(stages.editing.confidence, stages.ai.confidence) }),
+  };
 
   const verifyWithIssuer: Finding = {
     code: "VERIFY_WITH_ISSUER",
