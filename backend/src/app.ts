@@ -59,6 +59,17 @@ export function createApp({ service, uploadDir }: AppOptions) {
     res.json({ ok: true });
   });
 
+  /** 브라우저로 주소를 열었을 때 "Cannot GET /" 대신 상태를 보여 준다 */
+  app.get("/", (_req, res) => {
+    res.json({
+      service: "위조 검사 API 서버",
+      status: "정상 동작 중",
+      crossCheck: service.crossCheckEnabled ? "켜짐 (Gemini)" : "꺼짐 (GEMINI_API_KEY 없음)",
+      note: "화면은 프론트엔드 주소에서 보세요. 이 주소는 /api/... 로 데이터만 주고받아요.",
+      health: "/api/health",
+    });
+  });
+
   /** 로그인 대신 쓰는 검사 세션. 토큰을 X-Session-Token 헤더로 보낸다 */
   app.post("/api/sessions", (_req, res) => {
     const session = store.createSession();
