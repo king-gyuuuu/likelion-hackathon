@@ -44,12 +44,6 @@ export async function transcriptPdf({ forged }: { forged: boolean }): Promise<Bu
   return Buffer.from(await doc.save({ useObjectStreams: false }));
 }
 
-/** 트레일러에 암호화 항목을 넣어 비밀번호 보호 PDF처럼 만든다 */
-export async function encryptedPdf(): Promise<Buffer> {
-  const clean = (await transcriptPdf({ forged: false })).toString("latin1");
-  return Buffer.from(clean.replace(/trailer\s*<</, "trailer\n<<\n/Encrypt << /Filter /Standard /V 1 /R 2 >>"), "latin1");
-}
-
 /** 자격증 사진. edited=true 면 EXIF 에 편집 프로그램 기록을 남긴다 */
 export async function certificateJpeg({ edited }: { edited: boolean }): Promise<Buffer> {
   const svg = `<svg width="800" height="560" xmlns="http://www.w3.org/2000/svg">
