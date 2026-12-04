@@ -9,6 +9,7 @@ import { formatDate, isInProgress, STATUS_LABEL } from './format';
 import AccessDeniedPage from './pages/AccessDeniedPage';
 import BatchDetailPage from './pages/BatchDetailPage';
 import DocsPage from './pages/DocsPage';
+import HomePage from './pages/HomePage';
 import { ProgressPage } from './pages/ProgressPage';
 import ResultDetailPage from './pages/ResultDetailPage';
 import ResultListPage from './pages/ResultListPage';
@@ -222,8 +223,8 @@ export function App() {
   return (
     <>
       <Routes>
+        <Route index element={<HomePage />} />
         <Route element={<AppLayout />}>
-          <Route index element={<Navigate to="/upload" replace />} />
           <Route
             path="/upload"
             element={
@@ -248,7 +249,7 @@ export function App() {
           <Route path="/batches/:batchId" element={<BatchDetailPage />} />
           <Route path="/access-denied" element={<AccessDeniedPage />} />
           <Route path="/docs" element={<DocsPage />} />
-          <Route path="*" element={<Navigate to="/upload" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
       <ErrorModal modal={modal} onClose={() => setModal(null)} onPrimaryAction={handleModalPrimaryAction} />

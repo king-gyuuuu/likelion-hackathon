@@ -39,11 +39,11 @@ export function AppLayout() {
     <TooltipProvider>
       <div className="shell">
         <nav className="side" aria-label="메뉴">
-          <NavLink to="/upload" className="brand">
+          <NavLink to="/" className="brand" end>
             <span className="brand-mark"><ShieldIcon size={20} /></span>
             <span className="brand-text">
-              <strong>서류 위조 검사</strong>
-              <small>3단계 검토 · 로그인 없음</small>
+              <strong>위조서류 탐지소</strong>
+              <small>FORGERY DETECTION</small>
             </span>
           </NavLink>
 
