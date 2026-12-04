@@ -22,7 +22,7 @@ npm run dev      # http://localhost:4000 (코드 바꾸면 자동 재시작)
 | 이름 | 설명 |
 |---|---|
 | `GEMINI_API_KEY` | 1차 교차검증(서류 읽기)에 필요. [Google AI Studio](https://aistudio.google.com)에서 무료로 발급. 없으면 교차검증만 꺼지고 2차 판별은 동작 |
-| `GEMINI_MODEL` | 기본 `gemini-2.5-flash`. AI Studio에서 쓸 수 있는 다른 모델로 바꿀 수 있어요 |
+| `GEMINI_MODEL` | 기본 `gemini-3.5-flash-lite`. AI Studio에서 쓸 수 있는 다른 모델로 바꿀 수 있어요 |
 | `PORT` | 기본 4000 |
 | `UPLOAD_DIR` | 기본 `data/uploads`, 서버 시작 때 비움 |
 

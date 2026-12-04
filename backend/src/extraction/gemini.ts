@@ -11,7 +11,7 @@ import {
 } from "./types.js";
 
 /** 무료 등급에서 쓸 수 있는 모델. AI Studio 에서 다른 모델을 쓰려면 GEMINI_MODEL 로 바꾼다 */
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const { $schema: _ignored, ...RESPONSE_SCHEMA } = z.toJSONSchema(ExtractionSchema) as Record<string, unknown>;
 
