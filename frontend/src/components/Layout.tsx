@@ -1,50 +1,37 @@
-import React from 'react';
-import { NavTab } from '../types/inspection';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 
-interface LayoutProps {
-  activeTab: NavTab;
-  onChangeTab: (tab: NavTab) => void;
-  children: React.ReactNode;
+const MENU = [
+  { to: '/upload', label: '업로드' },
+  { to: '/progress', label: '검사 진행' },
+  { to: '/results', label: '결과 목록' },
+  { to: '/docs', label: '개발 문서' },
+];
+
+export function Header() {
+  return (
+    <header className="header">
+      <Link to="/upload" className="header-title">위조 검사</Link>
+      <NavLink to="/docs" className="header-link">개발 문서</NavLink>
+    </header>
+  );
 }
 
-export const Layout: React.FC<LayoutProps> = ({ activeTab, onChangeTab, children }) => {
-  const menuItems: { key: NavTab; label: string }[] = [
-    { key: 'upload', label: '업로드' },
-    { key: 'progress', label: '검사 진행' },
-    { key: 'results', label: '결과 목록' },
-    { key: 'docs', label: '개발 문서' },
-  ];
-
+/** 헤더 + 왼쪽 메뉴 레이아웃 (모든 화면 공통) */
+export function AppLayout() {
   return (
-    <div className="app-shell">
-      <header className="top-header">
-        <button type="button" className="brand-title" onClick={() => onChangeTab('upload')}>
-          위조 검사
-        </button>
-        <button type="button" className="top-doc-link" onClick={() => onChangeTab('docs')}>
-          개발 문서
-        </button>
-      </header>
-
-      <div className="main-body">
-        <aside className="sidebar">
+    <div className="app">
+      <Header />
+      <div className="app-body">
+        <nav className="sidebar" aria-label="메뉴">
           <div className="sidebar-caption">메뉴</div>
-          <nav className="sidebar-nav">
-            {menuItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                className={`sidebar-item ${activeTab === item.key ? 'active' : ''}`}
-                onClick={() => onChangeTab(item.key)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
-        </aside>
-
-        <main className="content-area">{children}</main>
+          {MENU.map((m) => (
+            <NavLink key={m.to} to={m.to} className="sidebar-link">{m.label}</NavLink>
+          ))}
+        </nav>
+        <main className="main">
+          <Outlet />
+        </main>
       </div>
     </div>
   );
-};
+}

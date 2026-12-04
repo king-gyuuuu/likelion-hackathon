@@ -23,7 +23,7 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
   const failedFiles = files.filter((f) => f.status === '실패');
 
   return (
-    <div className="page-container">
+    <div className="page-container progress-page">
       <div className="page-header-row">
         <div>
           <h1>검사 진행</h1>

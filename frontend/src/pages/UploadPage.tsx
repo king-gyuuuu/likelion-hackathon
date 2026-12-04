@@ -3,6 +3,7 @@ import { Upload, RotateCw, Trash2 } from 'lucide-react';
 import { InspectionFileItem } from '../types/inspection';
 
 interface UploadPageProps {
+  variant: 'default' | 'input-error' | 'upload-failure';
   files: InspectionFileItem[];
   retryingIds: Set<string>;
   inlineErrorBanner: string | null;
@@ -16,6 +17,7 @@ interface UploadPageProps {
 }
 
 export const UploadPage: React.FC<UploadPageProps> = ({
+  variant,
   files,
   retryingIds,
   inlineErrorBanner,
@@ -40,14 +42,40 @@ export const UploadPage: React.FC<UploadPageProps> = ({
 
   const hasFailedFiles = files.some((f) => f.status === '실패');
   const hasReadyFiles = files.some((f) => f.status === '완료' || f.status === '대기');
+  const pageCopy = {
+    default: {
+      title: '검사할 파일 올리기',
+      subtitle: '이미지·문서·PDF를 올리면 위조 가능성과 근거, 신뢰도를 확인할 수 있습니다.',
+      dropzoneTitle: '파일을 여기로 끌어놓거나 선택하세요',
+      dropzoneMeta: '이미지·문서·PDF 형식 지원 · 한 번에 최대 5개 · 파일당 20MB 이하',
+      sectionTitle: '업로드한 파일',
+    },
+    'input-error': {
+      title: '검사 파일 업로드',
+      subtitle: '허용 형식은 이미지·PDF·문서이며 최대 5개, 파일당 20MB까지 가능합니다.',
+      dropzoneTitle: '파일을 선택하거나 여기에 끌어 놓으세요',
+      dropzoneMeta: '이미지·PDF·문서 · 최대 5개 · 파일당 20MB',
+      sectionTitle: '선택한 파일',
+    },
+    'upload-failure': {
+      title: '파일 업로드',
+      subtitle:
+        '한 번에 5개 이하, 파일당 20MB 이하의 이미지·문서·PDF를 올릴 수 있습니다. 업로드된 파일은 24시간 후 자동 삭제됩니다.',
+      dropzoneTitle: '여기에 파일을 끌어 놓거나 클릭해 선택하세요',
+      dropzoneMeta: '',
+      sectionTitle: '업로드 목록',
+    },
+  }[variant];
+  const orderedFiles =
+    variant === 'upload-failure'
+      ? [...files].sort((a, b) => Number(b.status === '실패') - Number(a.status === '실패'))
+      : files;
 
   return (
-    <div className="page-container">
+    <div className={`page-container upload-page upload-page--${variant}`}>
       <div className="page-header">
-        <h1>검사할 파일 올리기</h1>
-        <p className="page-subtitle">
-          이미지·문서·PDF를 올리면 위조 가능성과 근거, 신뢰도를 확인할 수 있습니다.
-        </p>
+        <h1>{pageCopy.title}</h1>
+        <p className="page-subtitle">{pageCopy.subtitle}</p>
       </div>
 
       <div
@@ -60,9 +88,9 @@ export const UploadPage: React.FC<UploadPageProps> = ({
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
       >
-        <Upload size={28} className="dropzone-icon" />
-        <div className="dropzone-title">파일을 여기로 끌어놓거나 선택하세요</div>
-        <div className="dropzone-meta">이미지·문서·PDF 형식 지원 · 한 번에 최대 5개 · 파일당 20MB 이하</div>
+        {variant === 'default' && <Upload size={28} className="dropzone-icon" />}
+        <div className="dropzone-title">{pageCopy.dropzoneTitle}</div>
+        {pageCopy.dropzoneMeta && <div className="dropzone-meta">{pageCopy.dropzoneMeta}</div>}
         <button
           type="button"
           className="btn-outline"
@@ -73,7 +101,9 @@ export const UploadPage: React.FC<UploadPageProps> = ({
         >
           파일 선택
         </button>
-        <div className="dropzone-notice">업로드한 자료는 24시간 후 자동 삭제됩니다.</div>
+        {variant === 'default' && (
+          <div className="dropzone-notice">업로드한 자료는 24시간 후 자동 삭제됩니다.</div>
+        )}
         <input
           ref={fileInputRef}
           type="file"
@@ -102,21 +132,22 @@ export const UploadPage: React.FC<UploadPageProps> = ({
       </div>
 
       <section className="section-block">
-        <h2 className="section-title">업로드한 파일</h2>
+        <h2 className="section-title">{pageCopy.sectionTitle}</h2>
 
         {files.length === 0 ? (
           <div className="empty-box">아직 업로드된 파일이 없습니다. 위 영역에 파일을 추가해 주세요.</div>
         ) : (
           <div className="file-list-box">
-            {files.map((item) => {
+            {orderedFiles.map((item) => {
               const isRetrying = retryingIds.has(item.fileId);
               return (
                 <div key={item.fileId} className="file-row">
                   <div className="file-info">
                     <div className="file-name">{item.fileName}</div>
                     <div className="file-meta">
-                      {item.category} · {item.uploadedAt}
-                      {item.errorMessage ? ` · ${item.errorMessage}` : ''}
+                      {variant === 'default'
+                        ? `${item.category} · ${item.uploadedAt}`
+                        : `형식 ${item.category} · 업로드 ${item.uploadedAt}`}
                     </div>
                   </div>
 
@@ -161,7 +192,11 @@ export const UploadPage: React.FC<UploadPageProps> = ({
         )}
       </section>
 
-      {(hasFailedFiles || inlineErrorBanner) && (
+      {variant === 'input-error' && (
+        <div className="upload-expiry-note">업로드 자료는 24시간 후 자동 삭제됩니다.</div>
+      )}
+
+      {variant === 'default' && (hasFailedFiles || inlineErrorBanner) && (
         <div className="warning-banner">
           <div className="warning-banner-title">교체가 필요한 파일이 있습니다</div>
           <div className="warning-banner-desc">
@@ -191,16 +226,18 @@ export const UploadPage: React.FC<UploadPageProps> = ({
         </div>
       )}
 
-      <div className="bottom-action-bar">
-        <button
-          type="button"
-          className="btn-primary-large"
-          disabled={!hasReadyFiles}
-          onClick={onStartInspection}
-        >
-          검사 시작
-        </button>
-      </div>
+      {variant === 'default' && (
+        <div className="bottom-action-bar">
+          <button
+            type="button"
+            className="btn-primary-large"
+            disabled={!hasReadyFiles}
+            onClick={onStartInspection}
+          >
+            검사 시작
+          </button>
+        </div>
+      )}
     </div>
   );
 };

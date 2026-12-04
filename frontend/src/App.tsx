@@ -1,8 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActiveModalInfo,
   InspectionFileItem,
-  NavTab,
 } from './types/inspection';
 import {
   deleteFileFromBackend,
@@ -13,22 +12,31 @@ import {
   requestFileInspection,
   uploadFileToBackend,
 } from './services/api';
-import { Layout } from './components/Layout';
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { AppLayout } from './components/Layout';
 import { ErrorModal } from './components/ErrorModal';
 import { UploadPage } from './pages/UploadPage';
 import { ProgressPage } from './pages/ProgressPage';
-import { ResultsPage } from './pages/ResultsPage';
-import { DocsPage } from './pages/DocsPage';
+import AccessDeniedPage from './pages/AccessDeniedPage';
+import DocsPage from './pages/DocsPage';
+import ResultDetailPage from './pages/ResultDetailPage';
+import ResultListPage from './pages/ResultListPage';
+import { getSessionToken, setSessionToken } from './session';
 
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const AUTO_EXPIRE_MS = 24 * 60 * 60 * 1000;
 
 export function App() {
-  const [sessionToken] = useState<string>(() => getOrCreateSessionToken());
-  const [activeTab, setActiveTab] = useState<NavTab>('upload');
+  const navigate = useNavigate();
+  const [sessionToken] = useState<string>(() => {
+    const existingToken = getSessionToken();
+    if (existingToken) return existingToken;
+    const token = getOrCreateSessionToken();
+    setSessionToken(token);
+    return token;
+  });
   const [files, setFiles] = useState<InspectionFileItem[]>([]);
-  const [selectedResultFileId, setSelectedResultFileId] = useState<string | null>(null);
   const [modal, setModal] = useState<ActiveModalInfo | null>(null);
   const [inlineErrorBanner, setInlineErrorBanner] = useState<string | null>(null);
   const [retryingIds, setRetryingIds] = useState<Set<string>>(new Set());
@@ -273,9 +281,6 @@ export function App() {
         return true;
       })
     );
-    if (selectedResultFileId === fileId) {
-      setSelectedResultFileId(null);
-    }
   };
 
   const runInspectionForFile = async (item: InspectionFileItem) => {
@@ -300,7 +305,6 @@ export function App() {
             : f
         )
       );
-      setSelectedResultFileId((prevId) => prevId || item.fileId);
     } catch {
       setFiles((prev) =>
         prev.map((f) =>
@@ -326,7 +330,7 @@ export function App() {
         f.status === '완료' || f.status === '대기' ? { ...f, status: '대기' } : f
       )
     );
-    setActiveTab('progress');
+    navigate('/progress');
 
     targets.forEach((item, index) => {
       setTimeout(() => {
@@ -339,7 +343,7 @@ export function App() {
     const target = files.find((f) => f.fileId === fileId);
     if (!target) return;
     if (target.errorType === 'ENCRYPTED_PDF') {
-      setActiveTab('upload');
+      navigate('/upload');
       setReplaceTargetId(fileId);
       replaceInputRef.current?.click();
       return;
@@ -352,56 +356,65 @@ export function App() {
     if (activeModal.type === 'NETWORK_ERROR' && activeModal.targetFileId) {
       void handleRetryUpload(activeModal.targetFileId);
     } else if (activeModal.type === 'ENCRYPTED_PDF' && activeModal.targetFileId) {
+      navigate('/upload');
       setReplaceTargetId(activeModal.targetFileId);
       replaceInputRef.current?.click();
     }
   };
 
   return (
-    <Layout activeTab={activeTab} onChangeTab={setActiveTab}>
-      {activeTab === 'upload' && (
-        <UploadPage
-          files={files}
-          retryingIds={retryingIds}
-          inlineErrorBanner={inlineErrorBanner}
-          onSelectFiles={handleSelectFiles}
-          onRetryFile={handleRetryUpload}
-          onReplaceFile={handleReplaceFile}
-          onRemoveFile={handleRemoveFile}
-          onStartInspection={handleStartInspection}
-          replaceInputRef={replaceInputRef}
-          replaceTargetId={replaceTargetId}
-        />
-      )}
-
-      {activeTab === 'progress' && (
-        <ProgressPage
-          files={files}
-          onRetryInspection={handleRetryInspection}
-          onRefreshStatus={() => setFiles((prev) => [...prev])}
-          onGoToResults={() => setActiveTab('results')}
-        />
-      )}
-
-      {activeTab === 'results' && (
-        <ResultsPage
-          files={files}
-          selectedFileId={selectedResultFileId}
-          onSelectFile={setSelectedResultFileId}
-          onRemoveFile={handleRemoveFile}
-          onRetryInspection={handleRetryInspection}
-          onGoToUpload={() => setActiveTab('upload')}
-        />
-      )}
-
-      {activeTab === 'docs' && <DocsPage />}
-
+    <>
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route index element={<Navigate to="/upload" replace />} />
+          <Route
+            path="/upload"
+            element={
+              <UploadPage
+                files={files}
+                retryingIds={retryingIds}
+                inlineErrorBanner={inlineErrorBanner}
+                onSelectFiles={handleSelectFiles}
+                onRetryFile={handleRetryUpload}
+                onReplaceFile={handleReplaceFile}
+                onRemoveFile={handleRemoveFile}
+                onStartInspection={handleStartInspection}
+                replaceInputRef={replaceInputRef}
+                replaceTargetId={replaceTargetId}
+                variant={
+                  modal?.type === 'NETWORK_ERROR'
+                    ? 'upload-failure'
+                    : modal
+                    ? 'input-error'
+                    : 'default'
+                }
+              />
+            }
+          />
+          <Route
+            path="/progress"
+            element={
+              <ProgressPage
+                files={files}
+                onRetryInspection={handleRetryInspection}
+                onRefreshStatus={() => setFiles((prev) => [...prev])}
+                onGoToResults={() => navigate('/results')}
+              />
+            }
+          />
+          <Route path="/results" element={<ResultListPage />} />
+          <Route path="/results/:fileId" element={<ResultDetailPage />} />
+          <Route path="/access-denied" element={<AccessDeniedPage />} />
+          <Route path="/docs" element={<DocsPage />} />
+          <Route path="*" element={<Navigate to="/upload" replace />} />
+        </Route>
+      </Routes>
       <ErrorModal
         modal={modal}
         onClose={() => setModal(null)}
         onPrimaryAction={handleModalPrimaryAction}
       />
-    </Layout>
+    </>
   );
 }
 
