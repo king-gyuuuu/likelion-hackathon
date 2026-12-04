@@ -3,7 +3,19 @@ import { getSessionToken } from '../session';
 import { ApiError } from './errors';
 import * as mock from './mock';
 
-const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
+/**
+ * 백엔드 주소. 비어 있으면 같은 출처의 /api로 요청한다 (개발 서버는 vite.config.ts 프록시로 넘김).
+ * 배포(Vercel)에서는 VITE_API_URL=https://백엔드주소 로 지정한다.
+ */
+const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
+
+/**
+ * 가짜 데이터 사용 여부.
+ * VITE_USE_MOCK을 지정하면 그 값을 따르고, 없으면 백엔드 주소가 없을 때만 가짜 데이터를 쓴다.
+ */
+const USE_MOCK = import.meta.env.VITE_USE_MOCK
+  ? import.meta.env.VITE_USE_MOCK === 'true'
+  : !API_BASE;
 const SESSION_HEADER = 'X-Session-Token';
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -12,7 +24,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, {
+    res = await fetch(`${API_BASE}/api${path}`, {
       ...init,
       headers: { ...init.headers, [SESSION_HEADER]: token },
     });
@@ -21,10 +33,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as ApiErrorBody | null;
+    // 오류 본문이 약속한 형식이 아니어도(HTML 오류 페이지 등) 죽지 않게 한다.
+    const body = (await res.json().catch(() => null)) as Partial<ApiErrorBody> | null;
     throw new ApiError(
-      body?.error.code ?? 'INTERNAL',
-      body?.error.message ?? '요청을 처리하지 못했습니다.',
+      body?.error?.code ?? 'INTERNAL',
+      body?.error?.message ?? '요청을 처리하지 못했습니다.',
       res.status,
     );
   }
