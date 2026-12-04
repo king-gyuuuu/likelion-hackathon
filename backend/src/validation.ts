@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import sharp from "sharp";
 import type { ApiError, FileKind } from "../../shared/api-types.js";
 
@@ -69,17 +70,22 @@ export async function validateFile(buf: Buffer): Promise<ValidationResult> {
     try {
       await PDFDocument.load(buf, { updateMetadata: false });
     } catch (err) {
-      if (err instanceof Error && /encrypt/i.test(`${err.name} ${err.message}`)) {
+      if (!(err instanceof Error && /encrypt/i.test(`${err.name} ${err.message}`))) {
+        return { ok: false, error: unreadable() };
+      }
+      // 대학 증명서처럼 편집·복사만 막고 열기 비밀번호는 없는 PDF 가 많다. 그런 건 받는다
+      const open = await opensWithoutPassword(buf);
+      if (open === "password") {
         return {
           ok: false,
           error: {
             code: "ENCRYPTED_PDF",
             message:
-              "비밀번호로 보호된 PDF라 내용을 읽을 수 없어요. 보호를 해제한 파일로 교체해 주세요.",
+              "열 때 비밀번호가 필요한 PDF라 내용을 읽을 수 없어요. 비밀번호를 해제한 파일로 교체해 주세요.",
           },
         };
       }
-      return { ok: false, error: unreadable() };
+      if (open === "broken") return { ok: false, error: unreadable() };
     }
     return { ok: true, type: sniffed };
   }
@@ -90,6 +96,22 @@ export async function validateFile(buf: Buffer): Promise<ValidationResult> {
     return { ok: false, error: unreadable() };
   }
   return { ok: true, type: sniffed };
+}
+
+/** 암호화된 PDF 를 비밀번호 없이 열 수 있는지 (권한 암호만 걸린 경우) */
+async function opensWithoutPassword(buf: Buffer): Promise<"ok" | "password" | "broken"> {
+  try {
+    const pdf = await getDocument({
+      data: new Uint8Array(buf),
+      isEvalSupported: false,
+      disableFontFace: true,
+      verbosity: 0,
+    }).promise;
+    await pdf.destroy();
+    return "ok";
+  } catch (err) {
+    return err instanceof Error && err.name === "PasswordException" ? "password" : "broken";
+  }
 }
 
 function unreadable(): ApiError {

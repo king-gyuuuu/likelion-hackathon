@@ -44,12 +44,6 @@ export async function transcriptPdf({ forged }: { forged: boolean }): Promise<Bu
   return Buffer.from(await doc.save({ useObjectStreams: false }));
 }
 
-/** 트레일러에 암호화 항목을 넣어 비밀번호 보호 PDF처럼 만든다 */
-export async function encryptedPdf(): Promise<Buffer> {
-  const clean = (await transcriptPdf({ forged: false })).toString("latin1");
-  return Buffer.from(clean.replace(/trailer\s*<</, "trailer\n<<\n/Encrypt << /Filter /Standard /V 1 /R 2 >>"), "latin1");
-}
-
 /** 자격증 사진. edited=true 면 EXIF 에 편집 프로그램 기록을 남긴다 */
 export async function certificateJpeg({ edited }: { edited: boolean }): Promise<Buffer> {
   const svg = `<svg width="800" height="560" xmlns="http://www.w3.org/2000/svg">
@@ -189,4 +183,21 @@ export async function aiToolJpeg(): Promise<Buffer> {
     .jpeg({ quality: 90 })
     .withExif({ IFD0: { Software: "Adobe Firefly Image 3" } })
     .toBuffer();
+}
+
+/** 스캔본처럼 페이지 전체가 그림 한 장인 PDF (A4, 그림을 페이지에 꽉 채움) */
+export async function scannedPdf(
+  image: Buffer,
+  place = { x: 0, y: 0, width: 595, height: 842 },
+): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595, 842]);
+  const isPng = image[0] === 0x89;
+  const embedded = isPng ? await doc.embedPng(image) : await doc.embedJpg(image);
+  page.drawImage(embedded, place);
+  doc.setProducer("Meotsa University Certificate System");
+  doc.setCreator("Meotsa University Certificate System");
+  doc.setCreationDate(CREATED);
+  doc.setModificationDate(CREATED);
+  return Buffer.from(await doc.save({ useObjectStreams: false }));
 }

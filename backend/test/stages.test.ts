@@ -90,3 +90,38 @@ describe("2차: 편집 프로그램 흔적", () => {
     expect(codes(r)).not.toContain("IMG_ELA_ANOMALY");
   });
 });
+
+describe("위험도(riskScore): 높을수록 위험", () => {
+  it("흔적이 없으면 0점·낮음, 강한 근거 1개면 45점·의심, 여러 개면 70점 이상·강한 의심", async () => {
+    const clean = await run(await certificateJpeg({ edited: false }));
+    expect(clean.riskScore).toBe(0);
+    expect(clean.riskLevel).toBe("low");
+
+    const oneSignal = await run(await jpegWithThumbnail({ mismatched: true }));
+    expect(oneSignal.riskScore).toBe(45);
+    expect(oneSignal.riskLevel).toBe("suspicious");
+
+    // Photoshop 기록(45) + 며칠 뒤 수정(25) + 글꼴 섞임(25)
+    const many = await run(await transcriptPdf({ forged: true }), "pdf");
+    expect(many.riskScore).toBeGreaterThanOrEqual(70);
+    expect(many.riskLevel).toBe("high");
+    // 예전 confidence 는 "판정에 대한 확신"이라 위조인데도 95 처럼 높게 나온다. 위험도는 방향이 일정하다
+    expect(many.riskScore).toBeGreaterThan(oneSignal.riskScore);
+    expect(oneSignal.riskScore).toBeGreaterThan(clean.riskScore);
+  });
+
+  it("판정과 위험도가 항상 맞는다 (40 이상 ⇔ 위조 의심), 종합은 더 위험한 단계를 따른다", async () => {
+    const samples = [
+      await run(await certificateJpeg({ edited: false })),
+      await run(await certificateJpeg({ edited: true })),
+      await run(await aiToolJpeg()),
+      await run(await stampedCertificateJpeg({ withStampCopy: true })),
+      await run(await transcriptPdf({ forged: true }), "pdf"),
+    ];
+    for (const r of samples) {
+      expect(r.verdict === "suspected").toBe(r.riskScore >= 40);
+      expect(r.riskScore).toBe(Math.max(r.stages.editing.riskScore, r.stages.ai.riskScore));
+      for (const s of Object.values(r.stages)) expect(s.verdict === "suspected").toBe(s.riskScore >= 40);
+    }
+  });
+});

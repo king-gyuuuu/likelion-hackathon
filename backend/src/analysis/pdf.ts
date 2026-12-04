@@ -1,6 +1,7 @@
 import { PDFDocument } from "pdf-lib";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { PDFDateString, getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { SuspiciousRegion } from "../../../shared/api-types.js";
+import { checkEmbeddedImages } from "./pdf-images.js";
 import {
   AI_TOOLS,
   IMAGE_EDITORS,
@@ -26,7 +27,11 @@ export async function analyzePdf(buf: Buffer, signal: AbortSignal): Promise<Anal
   findings.push(...fonts.findings);
   const overlap = checkTextOverlap(fonts.runs);
   findings.push(...overlap.findings);
-  return { findings, regions: [...fonts.regions, ...overlap.regions] };
+  throwIfAborted(signal);
+  // 스캔본처럼 그림으로 된 페이지는 그림을 꺼내 직인 복제·덧붙인 글자를 본다
+  const images = await checkEmbeddedImages(buf, signal);
+  findings.push(...images.findings);
+  return { findings, regions: [...fonts.regions, ...overlap.regions, ...images.regions] };
 }
 
 /**
@@ -80,9 +85,18 @@ function checkTextOverlap(runs: TextRun[]): AnalyzerOutput {
 /** 생성 프로그램과 생성·수정 날짜 */
 async function checkMetadata(buf: Buffer): Promise<RawFinding[]> {
   const findings: RawFinding[] = [];
-  const doc = await PDFDocument.load(buf, { updateMetadata: false });
-  const producer = doc.getProducer()?.trim() ?? "";
-  const creator = doc.getCreator()?.trim() ?? "";
+  const info = await readInfo(buf);
+  const producer = info.producer;
+  const creator = info.creator;
+  if (info.encrypted) {
+    findings.push({
+      code: "PDF_PERMISSION_LOCKED",
+      severity: "info",
+      source: "structure",
+      message:
+        "편집·복사 제한(권한 암호)이 걸린 PDF예요. 발급기관이 원본을 보호하려고 거는 경우가 많아요. 제한이 걸린 채로도 검사는 했어요.",
+    });
+  }
   const tools = [creator, producer].filter(Boolean).join(" / ");
 
   if (AI_TOOLS.test(tools)) {
@@ -117,8 +131,8 @@ async function checkMetadata(buf: Buffer): Promise<RawFinding[]> {
     });
   }
 
-  const created = doc.getCreationDate();
-  const modified = doc.getModificationDate();
+  const created = info.created;
+  const modified = info.modified;
   if (created && modified) {
     const diff = modified.getTime() - created.getTime();
     if (diff < -60_000) {
@@ -349,4 +363,53 @@ function pad(r: TextRun["rect"]): TextRun["rect"] {
     width: Math.min(1 - x, r.width + px * 2),
     height: Math.min(1 - y, r.height + py * 2),
   };
+}
+
+interface PdfInfo {
+  producer: string;
+  creator: string;
+  created: Date | null;
+  modified: Date | null;
+  /** 권한 암호(편집·복사 제한)가 걸려 있는지 */
+  encrypted: boolean;
+}
+
+/**
+ * 생성 프로그램과 날짜를 읽는다.
+ * 편집·복사 제한이 걸린 PDF 는 정보 칸까지 암호화돼 있어 pdf-lib 로 못 읽으니 pdfjs 로 풀어서 읽는다.
+ */
+async function readInfo(buf: Buffer): Promise<PdfInfo> {
+  try {
+    const doc = await PDFDocument.load(buf, { updateMetadata: false });
+    return {
+      producer: doc.getProducer()?.trim() ?? "",
+      creator: doc.getCreator()?.trim() ?? "",
+      created: doc.getCreationDate() ?? null,
+      modified: doc.getModificationDate() ?? null,
+      encrypted: false,
+    };
+  } catch (err) {
+    if (!(err instanceof Error && /encrypt/i.test(`${err.name} ${err.message}`))) throw err;
+  }
+
+  const pdf = await getDocument({
+    data: new Uint8Array(buf),
+    isEvalSupported: false,
+    disableFontFace: true,
+    verbosity: 0,
+  }).promise;
+  try {
+    const info = (await pdf.getMetadata()).info as Record<string, unknown>;
+    const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    const date = (v: unknown) => (typeof v === "string" ? PDFDateString.toDateObject(v) : null);
+    return {
+      producer: text(info.Producer),
+      creator: text(info.Creator),
+      created: date(info.CreationDate),
+      modified: date(info.ModDate),
+      encrypted: true,
+    };
+  } finally {
+    await pdf.destroy();
+  }
 }

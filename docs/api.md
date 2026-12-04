@@ -215,7 +215,7 @@ const res = await fetch(`${API}/api/files`, {
 |---|---|---|
 | `queued` | 대기 | |
 | `analyzing` | 검사 중 | |
-| `completed` | 완료 | `summary: { verdict, confidence }` |
+| `completed` | 완료 | `summary: { verdict, riskScore, riskLevel, stages }` |
 | `failed` | 실패 | `error: { code, message }` (`ANALYSIS_FAILED`, `ANALYSIS_TIMEOUT`) |
 
 ## 결과
@@ -227,6 +227,8 @@ const res = await fetch(`${API}/api/files`, {
   "file": { /* FileItem */ },
   "result": {
     "verdict": "suspected",
+    "riskScore": 95,
+    "riskLevel": "high",
     "confidence": 95,
     "explanations": [
       { "code": "PDF_IMAGE_EDITOR", "stage": "editing", "severity": "high", "source": "metadata", "message": "이미지 편집 프로그램(Adobe Photoshop 25.0)으로 만든 PDF예요. ..." },
@@ -239,8 +241,8 @@ const res = await fetch(`${API}/api/files`, {
       { "page": 1, "x": 0.3405, "y": 0.2476, "width": 0.0404, "height": 0.0191, "reason": "이 부분만 글꼴(Times-Roman)이 같은 줄의 다른 글자(Helvetica)와 달라요." }
     ],
     "stages": {
-      "editing": { "verdict": "suspected", "confidence": 95, "explanations": [ /* stage: editing 근거만 */ ], "regions": [ /* 의심 영역 */ ] },
-      "ai":      { "verdict": "low_risk",  "confidence": 90, "explanations": [ /* stage: ai 근거만 */ ],      "regions": [] }
+      "editing": { "verdict": "suspected", "riskScore": 95, "riskLevel": "high", "confidence": 95, "explanations": [ /* stage: editing 근거만 */ ], "regions": [ /* 의심 영역 */ ] },
+      "ai":      { "verdict": "low_risk",  "riskScore": 0,  "riskLevel": "low",  "confidence": 90, "explanations": [ /* stage: ai 근거만 */ ],      "regions": [] }
     },
     "isMock": false,
     "analyzedAt": "2026-12-04T04:30:51.448Z",
@@ -252,7 +254,9 @@ const res = await fetch(`${API}/api/files`, {
 `result`는 `status`가 `completed`일 때만 있고 나머지는 `null`이에요.
 
 - `verdict`: `"suspected"` → **위조 의심**, `"low_risk"` → **위조 가능성 낮음**. 2차·3차 **종합**이라, 둘 중 하나라도 위조 의심이면 위조 의심이에요.
-- `confidence`: 0~100. 표시된 판별에 대한 확신
+- **`riskScore`: 위험도 0~100, 높을수록 위험.** 화면에는 이 숫자를 쓰세요. 근거마다 점수를 더한 값이에요 (강한 근거 45, 중간 25, 약한 10, 참고 0). 40 이상이면 위조 의심이라 `verdict` 와 항상 맞아요.
+- `riskLevel`: `low`(0~39, 위조 가능성 낮음) · `suspicious`(40~69, 위조 의심) · `high`(70~100, 강한 위조 의심). 색·배지에 쓰세요.
+- `confidence`: **쓰지 마세요 (호환용으로만 남김).** "표시된 판정에 대한 확신"이라, 위조 의심 95(가장 위험)와 위조 가능성 낮음 90(가장 안전)이 둘 다 높게 나와 헷갈려요.
 - `stages.editing` / `stages.ai`: **2차·3차 단계별 결과.** 화면에서 단계를 나눠 보여 줄 때 쓰세요. 기존 `verdict`·`explanations`·`regions`는 그대로 있어서, 단계 구분 없이 써도 동작해요.
 - `explanations`: 항상 1개 이상, 중요한 순서. `stage`로 2차(`editing`)·3차(`ai`)를 구분하고, `severity`로 색을 나누고 `source`로 근거 태그를 붙여 주세요.
   - `source`: `metadata`(생성·수정 기록) · `structure`(파일 내부 구조) · `font`(글꼴) · `exif`(사진 정보) · `ela`(픽셀 분석: 압축 흔적, 복제 영역, 순수 검정 글자)
@@ -271,10 +275,10 @@ const res = await fetch(`${API}/api/files`, {
 | 2차 | `PDF_TEXT_OVERLAP` | 같은 자리에 서로 다른 글자가 겹침. 원래 글자를 가리고 덮어쓴 흔적 (영역 표시) |
 | 2차 | `IMG_THUMBNAIL_MISMATCH` | 사진 속 미리보기(썸네일)가 본 이미지와 다름 |
 | 2차 | `IMG_ELA_ANOMALY` | JPEG 압축 흔적이 주변과 다른 영역 (보조 지표, 영역 표시). PNG는 `IMG_ELA_SKIPPED` |
-| 2차 | `IMG_COPY_MOVE` | 같은 이미지 안에 똑같은 덩어리 두 개 (직인·숫자 복제, 영역 2개 표시) |
-| 2차 | `IMG_PURE_BLACK_TEXT` | 스캔본인데 일부 글자만 노이즈 없는 완전한 검정 (영역 표시) |
+| 2차 | `IMG_COPY_MOVE` | 같은 이미지 안에 똑같은 덩어리 두 개 (직인·숫자 복제, 영역 2개 표시). 스캔형 PDF 는 페이지 그림을 꺼내 검사하고 PDF 페이지 좌표로 표시 |
+| 2차 | `IMG_PURE_BLACK_TEXT` | 스캔본인데 일부 글자만 노이즈 없는 완전한 검정 (영역 표시). 스캔형 PDF 도 같음 |
 | 2차 | `DOCX_TRACKED_CHANGES`, `DOCX_DIFFERENT_EDITOR` 등 | Word 변경 추적, 작성자 ≠ 수정자 |
-| 2차 참고 | `IMG_NO_METADATA`, `IMG_DEVICE_INFO`, `PDF_SIGNED` | 메타데이터 없음(메신저 전송 등), 카메라·스캐너 정보, 전자서명. 위조 근거 아님 |
+| 2차 참고 | `IMG_NO_METADATA`, `IMG_DEVICE_INFO`, `PDF_SIGNED`, `PDF_PERMISSION_LOCKED`, `PDF_SCAN_IMAGE_CHECKED` | 메타데이터 없음(메신저 전송 등), 카메라·스캐너 정보, 전자서명, 편집·복사 제한(대학 증명서에 흔함), 스캔 그림 검사 완료. 위조 근거 아님 |
 | 3차 | `PDF_AI_TOOL`, `IMG_AI_TOOL`, `IMG_AI_MARK` | AI 도구 기록, AI 생성 표시(C2PA, SynthID 등) |
 
 ### 의심 영역 그리기 (FEAT-005)

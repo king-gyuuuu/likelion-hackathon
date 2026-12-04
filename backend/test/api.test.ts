@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
@@ -13,7 +13,7 @@ import {
 import { createApp } from "../src/app.js";
 import { FileService } from "../src/service.js";
 import { Store } from "../src/store.js";
-import { careerDocx, certificateJpeg, encryptedPdf, transcriptPdf } from "./fixtures.js";
+import { careerDocx, certificateJpeg, transcriptPdf } from "./fixtures.js";
 
 let uploadDir: string;
 let app: ReturnType<typeof createApp>;
@@ -89,7 +89,7 @@ describe("업로드 검증", () => {
     const res = await uploadFiles(token, [
       { buf: Buffer.from("hello"), name: "memo.txt" },
       { buf: Buffer.alloc(0), name: "empty.pdf" },
-      { buf: await encryptedPdf(), name: "locked.pdf" },
+      { buf: await readFile(new URL("./fixtures/password-required.pdf", import.meta.url)), name: "locked.pdf" },
       { buf: await certificateJpeg({ edited: false }), name: "자격증.jpg" },
     ]);
     expect(res.status).toBe(201);
@@ -193,6 +193,8 @@ describe("위조 판별", () => {
       ["1.pdf", "completed", "suspected"],
       ["2.jpg", "completed", "low_risk"],
     ]);
+    expect(res.body.files[0].summary.riskLevel).toBe("high");
+    expect(res.body.files[1].summary.riskScore).toBe(0);
   });
 });
 

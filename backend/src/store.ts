@@ -160,6 +160,8 @@ export class Store {
         f.status === "completed" && f.result
           ? {
               verdict: f.result.verdict,
+              riskScore: f.result.riskScore,
+              riskLevel: f.result.riskLevel,
               confidence: f.result.confidence,
               stages: { editing: f.result.stages.editing.verdict, ai: f.result.stages.ai.verdict },
             }
