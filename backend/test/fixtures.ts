@@ -184,3 +184,20 @@ export async function aiToolJpeg(): Promise<Buffer> {
     .withExif({ IFD0: { Software: "Adobe Firefly Image 3" } })
     .toBuffer();
 }
+
+/** 스캔본처럼 페이지 전체가 그림 한 장인 PDF (A4, 그림을 페이지에 꽉 채움) */
+export async function scannedPdf(
+  image: Buffer,
+  place = { x: 0, y: 0, width: 595, height: 842 },
+): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595, 842]);
+  const isPng = image[0] === 0x89;
+  const embedded = isPng ? await doc.embedPng(image) : await doc.embedJpg(image);
+  page.drawImage(embedded, place);
+  doc.setProducer("Meotsa University Certificate System");
+  doc.setCreator("Meotsa University Certificate System");
+  doc.setCreationDate(CREATED);
+  doc.setModificationDate(CREATED);
+  return Buffer.from(await doc.save({ useObjectStreams: false }));
+}

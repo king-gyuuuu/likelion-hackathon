@@ -271,10 +271,10 @@ const res = await fetch(`${API}/api/files`, {
 | 2차 | `PDF_TEXT_OVERLAP` | 같은 자리에 서로 다른 글자가 겹침. 원래 글자를 가리고 덮어쓴 흔적 (영역 표시) |
 | 2차 | `IMG_THUMBNAIL_MISMATCH` | 사진 속 미리보기(썸네일)가 본 이미지와 다름 |
 | 2차 | `IMG_ELA_ANOMALY` | JPEG 압축 흔적이 주변과 다른 영역 (보조 지표, 영역 표시). PNG는 `IMG_ELA_SKIPPED` |
-| 2차 | `IMG_COPY_MOVE` | 같은 이미지 안에 똑같은 덩어리 두 개 (직인·숫자 복제, 영역 2개 표시) |
-| 2차 | `IMG_PURE_BLACK_TEXT` | 스캔본인데 일부 글자만 노이즈 없는 완전한 검정 (영역 표시) |
+| 2차 | `IMG_COPY_MOVE` | 같은 이미지 안에 똑같은 덩어리 두 개 (직인·숫자 복제, 영역 2개 표시). 스캔형 PDF 는 페이지 그림을 꺼내 검사하고 PDF 페이지 좌표로 표시 |
+| 2차 | `IMG_PURE_BLACK_TEXT` | 스캔본인데 일부 글자만 노이즈 없는 완전한 검정 (영역 표시). 스캔형 PDF 도 같음 |
 | 2차 | `DOCX_TRACKED_CHANGES`, `DOCX_DIFFERENT_EDITOR` 등 | Word 변경 추적, 작성자 ≠ 수정자 |
-| 2차 참고 | `IMG_NO_METADATA`, `IMG_DEVICE_INFO`, `PDF_SIGNED` | 메타데이터 없음(메신저 전송 등), 카메라·스캐너 정보, 전자서명. 위조 근거 아님 |
+| 2차 참고 | `IMG_NO_METADATA`, `IMG_DEVICE_INFO`, `PDF_SIGNED`, `PDF_PERMISSION_LOCKED`, `PDF_SCAN_IMAGE_CHECKED` | 메타데이터 없음(메신저 전송 등), 카메라·스캐너 정보, 전자서명, 편집·복사 제한(대학 증명서에 흔함), 스캔 그림 검사 완료. 위조 근거 아님 |
 | 3차 | `PDF_AI_TOOL`, `IMG_AI_TOOL`, `IMG_AI_MARK` | AI 도구 기록, AI 생성 표시(C2PA, SynthID 등) |
 
 ### 의심 영역 그리기 (FEAT-005)

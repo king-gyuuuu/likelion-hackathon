@@ -1,6 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { PDFDateString, getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { SuspiciousRegion } from "../../../shared/api-types.js";
+import { checkEmbeddedImages } from "./pdf-images.js";
 import {
   AI_TOOLS,
   IMAGE_EDITORS,
@@ -26,7 +27,11 @@ export async function analyzePdf(buf: Buffer, signal: AbortSignal): Promise<Anal
   findings.push(...fonts.findings);
   const overlap = checkTextOverlap(fonts.runs);
   findings.push(...overlap.findings);
-  return { findings, regions: [...fonts.regions, ...overlap.regions] };
+  throwIfAborted(signal);
+  // 스캔본처럼 그림으로 된 페이지는 그림을 꺼내 직인 복제·덧붙인 글자를 본다
+  const images = await checkEmbeddedImages(buf, signal);
+  findings.push(...images.findings);
+  return { findings, regions: [...fonts.regions, ...overlap.regions, ...images.regions] };
 }
 
 /**
