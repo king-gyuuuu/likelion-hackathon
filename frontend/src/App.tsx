@@ -8,7 +8,6 @@ import { AppLayout } from './components/Layout';
 import { formatDate, isInProgress, STATUS_LABEL } from './format';
 import AccessDeniedPage from './pages/AccessDeniedPage';
 import BatchDetailPage from './pages/BatchDetailPage';
-import DocsPage from './pages/DocsPage';
 import HomePage from './pages/HomePage';
 import { ProgressPage } from './pages/ProgressPage';
 import ResultDetailPage from './pages/ResultDetailPage';
@@ -248,7 +247,6 @@ export function App() {
           <Route path="/results/:fileId" element={<ResultDetailPage />} />
           <Route path="/batches/:batchId" element={<BatchDetailPage />} />
           <Route path="/access-denied" element={<AccessDeniedPage />} />
-          <Route path="/docs" element={<DocsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

@@ -7,7 +7,6 @@ const NAV = [
   { to: '/upload', label: '업로드' },
   { to: '/progress', label: '검사진행' },
   { to: '/results', label: '결과목록' },
-  { to: '/docs', label: '개발문서' },
 ];
 
 export function SiteHeader() {

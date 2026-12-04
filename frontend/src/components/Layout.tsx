@@ -10,7 +10,6 @@ const HEADS: [RegExp, string, string, string][] = [
   [/^\/batches\//, '03 / CROSS CHECK', '1차 교차검증', '지원자의 서류끼리 이름·날짜·성적을 맞춰 본 결과입니다.'],
   [/^\/upload/, '01 / DOCUMENT INTAKE', '문서 업로드', '검토할 파일을 등록해 주세요. 한 번에 최대 5개까지 선택할 수 있습니다.'],
   [/^\/progress/, '02 / ANALYSIS STATUS', '검사진행', '접수된 문서마다 2차·3차 검사가 진행되는 상황입니다.'],
-  [/^\/docs/, 'DEV / DOCUMENTS', '개발 문서', '제품 요구사항 · 기능 명세서 · 와이어프레임'],
   [/^\/access-denied/, 'ACCESS / BLOCKED', '접근 차단', '지금 브라우저에서 올린 파일의 결과만 볼 수 있습니다.'],
 ];
 

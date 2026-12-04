@@ -142,7 +142,6 @@ export default function HomePage() {
       <footer className="home-footer">
         <Link to="/" className="home-footer-brand">위조서류 탐지소<span>FORGERY DETECTION</span></Link>
         <p>분석 결과는 법적 진위 판정이 아닌 참고 정보입니다. 업로드한 자료는 24시간 후 자동 삭제됩니다.</p>
-        <Link to="/docs" className="home-footer-link">개발 문서</Link>
       </footer>
     </div>
   );
