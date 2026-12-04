@@ -7,7 +7,7 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { FilePreview } from '../components/FilePreview';
 import { StatusBadge } from '../components/StatusBadge';
 import { formatDate, formatSize, KIND_LABEL, SEVERITY_LABEL, SOURCE_LABEL, STATUS_LABEL, VERDICT_LABEL } from '../format';
-import type { AnalysisResult, FileItem } from '../types/api';
+import type { AnalysisResult, FileItem, StageResult } from '../types/api';
 
 type LoadState =
   | { kind: 'loading' }
@@ -83,7 +83,6 @@ export default function ResultDetailPage() {
 }
 
 function ResultView({ file, result }: { file: FileItem; result: AnalysisResult }) {
-  const v = Math.max(0, Math.min(100, result.confidence));
   return (
     <>
       <div className="card file-summary">
@@ -104,49 +103,85 @@ function ResultView({ file, result }: { file: FileItem; result: AnalysisResult }
         <p>{result.notice}</p>
       </div>
 
-      <div className="detail-grid">
-        <section>
-          <h2 className="section-title">의심 영역 미리보기</h2>
-          <FilePreview file={file} regions={result.regions} />
-        </section>
-
-        <section>
-          <h2 className="section-title">판별 결과</h2>
-          <div className="card verdict-card">
-            <div className={`verdict-head verdict-${result.verdict}`}>
-              <div className="muted small">판별 결과</div>
-              <div className="verdict-text">{VERDICT_LABEL[result.verdict]}</div>
-            </div>
-            <dl className="verdict-rows">
-              <div><dt>신뢰도 점수</dt><dd>{v}점</dd></div>
-              <div><dt>검사 상태</dt><dd>{STATUS_LABEL[file.status]}</dd></div>
-            </dl>
-          </div>
-
-          <div className="confidence-bar">
-            <div className="confidence-bar-head">
-              <span>신뢰도 점수</span>
-              <strong>{v} / 100</strong>
-            </div>
-            <div className="bar" role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100}>
-              <div className="bar-fill" style={{ width: `${v}%` }} />
-            </div>
-          </div>
-
-          <h2 className="section-title">판별 설명</h2>
-          <ul className="card explanations">
-            {result.explanations.map((e, i) => (
-              <li key={i} className={`finding finding-${e.severity}`}>
-                <div className="finding-tags">
-                  <span className={`badge badge-severity-${e.severity}`}>{SEVERITY_LABEL[e.severity]}</span>
-                  <span className="badge">{SOURCE_LABEL[e.source]}</span>
-                </div>
-                <p>{e.message}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
+      <div className="detail-grid stage-grid">
+        <StageResultView
+          title="2차 편집 프로그램 흔적"
+          stage={result.stages.editing}
+          file={file}
+          showPreview
+        />
+        <StageResultView
+          title="3차 AI 생성·수정 흔적"
+          stage={result.stages.ai}
+          file={file}
+        />
       </div>
     </>
+  );
+}
+
+function StageResultView({
+  title,
+  stage,
+  file,
+  showPreview = false,
+}: {
+  title: string;
+  stage: StageResult;
+  file: FileItem;
+  showPreview?: boolean;
+}) {
+  const riskScore = Math.max(0, Math.min(100, stage.riskScore));
+
+  return (
+    <section className="stage-panel">
+      <h2 className="section-title">{title}</h2>
+      {showPreview && (
+        <>
+          <h3 className="section-title">의심 영역 미리보기</h3>
+          <FilePreview file={file} regions={stage.regions} />
+        </>
+      )}
+
+      <div className="card verdict-card">
+        <div className={`verdict-head verdict-${stage.verdict}`}>
+          <div className="muted small">판별 결과</div>
+          <div className="verdict-text">{VERDICT_LABEL[stage.verdict]}</div>
+        </div>
+        <dl className="verdict-rows">
+          <div><dt>위험도</dt><dd>{riskScore}점</dd></div>
+        </dl>
+      </div>
+
+      <div className="risk-bar">
+        <div className="risk-bar-head">
+          <span>위험도</span>
+          <strong>{riskScore} / 100</strong>
+        </div>
+        <div
+          className="bar"
+          role="progressbar"
+          aria-label={`${title} 위험도`}
+          aria-valuenow={riskScore}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div className={`bar-fill risk-${stage.riskLevel}`} style={{ width: `${riskScore}%` }} />
+        </div>
+      </div>
+
+      <h3 className="section-title">판별 설명</h3>
+      <ul className="card explanations">
+        {stage.explanations.map((e, i) => (
+          <li key={`${e.code}-${i}`} className={`finding finding-${e.severity}`}>
+            <div className="finding-tags">
+              <span className={`badge badge-severity-${e.severity}`}>{SEVERITY_LABEL[e.severity]}</span>
+              <span className="badge">{SOURCE_LABEL[e.source]}</span>
+            </div>
+            <p>{e.message}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

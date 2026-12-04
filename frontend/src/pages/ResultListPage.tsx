@@ -5,9 +5,9 @@ import { deleteFile, listBatches, listFiles } from '../api/client';
 import { ApiError } from '../api/errors';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Modal } from '../components/Modal';
-import { StatusBadge, VerdictBadge } from '../components/StatusBadge';
-import { formatDate, isInProgress, KIND_LABEL } from '../format';
-import type { BatchSummary, FileItem } from '../types/api';
+import { StatusBadge } from '../components/StatusBadge';
+import { formatDate, isInProgress, KIND_LABEL, VERDICT_LABEL } from '../format';
+import type { BatchSummary, FileItem, Verdict } from '../types/api';
 
 type Filter = 'all' | 'completed' | 'in_progress' | 'failed';
 
@@ -168,7 +168,7 @@ export default function ResultListPage() {
             </>
           )}
 
-          <h2 className="section-title">2차 위조 판별 (파일별 결과)</h2>
+          <h2 className="section-title">2차·3차 판별 (파일별 결과)</h2>
           <div className="chips" role="tablist" aria-label="상태 필터">
             {FILTERS.map((f) => (
               <button key={f.key} role="tab" aria-selected={filter === f.key}
@@ -240,7 +240,9 @@ function BatchRow({ batch }: { batch: BatchSummary }) {
     <li className="file-row">
       <Link to={`/batches/${encodeURIComponent(batch.batchId)}`} className="file-info file-info-link">
         <span className="file-name">{batch.label ?? `지원자 묶음 (${formatDate(batch.createdAt)})`}</span>
-        <span className="file-meta">서류 {batch.fileCount}개 · 2차 위조 의심 {batch.suspectedCount}개</span>
+        <span className="file-meta">
+          서류 {batch.fileCount}개 · 2차 의심 {batch.editingSuspectedCount}개 · 3차 의심 {batch.aiSuspectedCount}개
+        </span>
       </Link>
       <div className="file-result">{status}</div>
     </li>
@@ -274,8 +276,13 @@ function FileRow({ file, deleting, onOpen, onDelete }: RowProps) {
       )}
 
       <div className="file-result">
-        {done && file.summary && <VerdictBadge verdict={file.summary.verdict} />}
-        {done && file.summary && <span className="confidence">신뢰도 {file.summary.confidence}</span>}
+        {done && file.summary && (
+          <div className="file-stage-badges">
+            <StageVerdictBadge label="2차" verdict={file.summary.stages.editing} />
+            <StageVerdictBadge label="3차" verdict={file.summary.stages.ai} />
+          </div>
+        )}
+        {done && file.summary && <span className="risk-score">위험도 {file.summary.riskScore}</span>}
         {isInProgress(file.status) && <span className="muted">결과 대기 중</span>}
         {file.status === 'failed' && (
           <span className="muted" title={file.error?.message}>검사에 실패했습니다</span>
@@ -286,5 +293,13 @@ function FileRow({ file, deleting, onOpen, onDelete }: RowProps) {
         </button>
       </div>
     </li>
+  );
+}
+
+function StageVerdictBadge({ label, verdict }: { label: string; verdict: Verdict }) {
+  return (
+    <span className={`badge stage-verdict-badge badge-verdict-${verdict}`}>
+      {label} {VERDICT_LABEL[verdict]}
+    </span>
   );
 }

@@ -14,6 +14,7 @@ import type {
   FileDetailResponse,
   FileItem,
   FileKind,
+  RiskLevel,
   SessionResponse,
   UploadResponse,
 } from '../types/api';
@@ -91,10 +92,17 @@ interface MockResult {
   /** 2차(편집 프로그램) 판별 */
   verdict: Verdict;
   confidence: number;
+  riskScore: number;
   explanations: MockFinding[];
   regions: SuspiciousRegion[];
   /** 3차(AI) 판별. 없으면 위조 가능성 낮음 */
-  ai?: { verdict: Verdict; confidence: number; explanations: MockFinding[] };
+  ai?: { verdict: Verdict; confidence: number; riskScore: number; explanations: MockFinding[] };
+}
+
+function riskLevelOf(score: number): RiskLevel {
+  if (score >= 70) return 'high';
+  if (score >= 40) return 'suspicious';
+  return 'low';
 }
 
 /** 실제 서버처럼 2차·3차 단계별 결과와 종합 결과를 만든다. */
@@ -102,12 +110,17 @@ function complete(f: StoredFile, r: MockResult) {
   const editing: StageResult = {
     verdict: r.verdict,
     confidence: r.confidence,
+    riskScore: r.riskScore,
+    riskLevel: riskLevelOf(r.riskScore),
     explanations: r.explanations.map((e) => ({ ...e, stage: e.stage ?? 'editing' })),
     regions: r.regions,
   };
+  const aiRiskScore = r.ai?.riskScore ?? 0;
   const ai: StageResult = {
     verdict: r.ai?.verdict ?? 'low_risk',
     confidence: r.ai?.confidence ?? 80,
+    riskScore: aiRiskScore,
+    riskLevel: riskLevelOf(aiRiskScore),
     explanations: (r.ai?.explanations ?? [
       { code: 'AI_NO_TRACE', severity: 'info', source: 'metadata', message: 'AI로 만들거나 고친 흔적을 찾지 못했어요.' },
     ]).map((e) => ({ ...e, stage: 'ai' as const })),
@@ -116,11 +129,14 @@ function complete(f: StoredFile, r: MockResult) {
   // 둘 중 하나라도 위조 의심이면 종합도 위조 의심 (shared/api-types.ts 설명과 같게)
   const suspected = editing.verdict === 'suspected' || ai.verdict === 'suspected';
   const verdict: Verdict = suspected ? 'suspected' : 'low_risk';
+  const riskScore = Math.max(editing.riskScore, ai.riskScore);
   const confidence = suspected
     ? Math.max(...[editing, ai].filter((s) => s.verdict === 'suspected').map((s) => s.confidence))
     : Math.min(editing.confidence, ai.confidence);
   f.result = {
     verdict,
+    riskScore,
+    riskLevel: riskLevelOf(riskScore),
     confidence,
     explanations: [...editing.explanations, ...ai.explanations],
     regions: [...editing.regions, ...ai.regions],
@@ -130,7 +146,13 @@ function complete(f: StoredFile, r: MockResult) {
     notice: NOTICE,
   };
   f.item.status = 'completed';
-  f.item.summary = { verdict, confidence, stages: { editing: editing.verdict, ai: ai.verdict } };
+  f.item.summary = {
+    verdict,
+    riskScore,
+    riskLevel: riskLevelOf(riskScore),
+    confidence,
+    stages: { editing: editing.verdict, ai: ai.verdict },
+  };
 }
 
 function summarize(s: Session, b: Batch): BatchSummary {
@@ -154,6 +176,7 @@ function seed(s: Session) {
   complete(a, {
     verdict: 'suspected',
     confidence: 87,
+    riskScore: 87,
     explanations: [
       { code: 'EXIF_IMAGE_EDITOR', severity: 'high', source: 'exif', message: '이미지 편집 프로그램(Adobe Photoshop 25.0)으로 저장한 기록이 있어요.' },
       { code: 'ELA_REGION', severity: 'medium', source: 'ela', message: '졸업일자 부분만 압축 흔적이 주변과 달라요. 덧붙여 고쳤을 수 있어요.' },
@@ -165,6 +188,7 @@ function seed(s: Session) {
   complete(b, {
     verdict: 'low_risk',
     confidence: 90,
+    riskScore: 0,
     explanations: [{ code: 'NO_TRACE', severity: 'info', source: 'metadata', message: '편집 흔적을 찾지 못했어요. 다만 메타데이터를 지우거나 출력 후 다시 스캔한 위조는 잡히지 않을 수 있어요.' }],
     regions: [],
   });
@@ -251,12 +275,12 @@ export async function uploadFiles(token: string | null, files: File[], batchId: 
       const suspicious = /위조|수정/.test(f.name);
       complete(stored, suspicious
         ? {
-            verdict: 'suspected', confidence: 82,
+            verdict: 'suspected', confidence: 82, riskScore: 82,
             explanations: [{ code: 'MOCK', severity: 'high', source: 'metadata', message: '가짜 데이터: 파일 이름에 "위조"나 "수정"이 들어 있어 위조 의심으로 표시했어요.' }],
             regions: kind === 'image' ? [{ page: 1, x: 0.3, y: 0.4, width: 0.4, height: 0.08, reason: '가짜 데이터 예시 영역' }] : [],
           }
         : {
-            verdict: 'low_risk', confidence: 88,
+            verdict: 'low_risk', confidence: 88, riskScore: 0,
             explanations: [{ code: 'MOCK', severity: 'info', source: 'metadata', message: '가짜 데이터: 실제 분석 없이 위조 가능성 낮음으로 표시했어요.' }],
             regions: [],
           });
@@ -291,7 +315,7 @@ export async function reanalyzeFile(token: string | null, fileId: string): Promi
   f.item.status = 'analyzing';
   f.item.error = null;
   setTimeout(() => complete(f, {
-    verdict: 'low_risk', confidence: 70,
+    verdict: 'low_risk', confidence: 70, riskScore: 0,
     explanations: [{ code: 'MOCK', severity: 'info', source: 'metadata', message: '가짜 데이터: 다시 검사해 위조 가능성 낮음으로 표시했어요.' }],
     regions: [],
   }), 3000);

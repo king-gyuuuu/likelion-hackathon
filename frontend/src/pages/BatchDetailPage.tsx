@@ -70,7 +70,9 @@ export default function BatchDetailPage() {
             <div className="card file-summary">
               <div>
                 <div className="file-name">{batch.label ?? '지원자 묶음'}</div>
-                <div className="file-meta">서류 {batch.fileCount}개 · 2차 위조 의심 {batch.suspectedCount}개</div>
+                <div className="file-meta">
+                  서류 {batch.fileCount}개 · 2차 의심 {batch.editingSuspectedCount}개 · 3차 의심 {batch.aiSuspectedCount}개
+                </div>
               </div>
               {crossCheck.status === 'completed' && (
                 <div className="file-summary-badges">
@@ -87,7 +89,7 @@ export default function BatchDetailPage() {
             {crossCheck.status === 'unavailable' && (
               <div className="card notice">
                 <strong className="notice-title">교차검증을 하지 않았습니다</strong>
-                <p>{crossCheck.message ?? '서류 읽기 기능이 꺼져 있습니다.'} 2차 위조 판별 결과는 아래 파일에서 확인할 수 있습니다.</p>
+                <p>{crossCheck.message ?? '서류 읽기 기능이 꺼져 있습니다.'} 2차·3차 판별 결과는 아래 파일에서 확인할 수 있습니다.</p>
               </div>
             )}
             {crossCheck.status === 'completed' && crossCheck.message && (
@@ -119,7 +121,7 @@ export default function BatchDetailPage() {
             )}
 
             <section>
-              <h2 className="section-title">이 지원자의 서류 (2차 위조 판별)</h2>
+              <h2 className="section-title">이 지원자의 서류 (2차·3차 판별)</h2>
               <ul className="card file-list">
                 {files.map((f) => (
                   <li key={f.fileId} className="file-row">

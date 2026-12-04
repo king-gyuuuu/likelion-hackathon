@@ -47,7 +47,7 @@ export const UploadPage: React.FC<UploadPageProps> = ({
   const pageCopy = {
     default: {
       title: '검사할 파일 올리기',
-      subtitle: '이미지·문서·PDF를 올리면 위조 가능성과 근거, 신뢰도를 확인할 수 있습니다.',
+      subtitle: '이미지·문서·PDF를 올리면 위조 가능성과 근거, 위험도를 확인할 수 있습니다.',
       dropzoneTitle: '파일을 여기로 끌어놓거나 선택하세요',
       dropzoneMeta: 'PDF·JPG·PNG·WEBP·Word(.docx) · 한 번에 최대 5개 · 파일당 20MB 이하',
       sectionTitle: '업로드한 파일',

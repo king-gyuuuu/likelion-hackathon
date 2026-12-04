@@ -116,7 +116,9 @@ button { font: inherit; color: inherit; }
 .file-name { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
 .file-meta { font-size: 14px; color: var(--text-sub); }
 .file-result { display: flex; align-items: center; gap: 16px; flex-shrink: 0; }
-.confidence { font-size: 20px; font-weight: 700; }
+.file-stage-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.stage-verdict-badge { font-size: 12px; }
+.risk-score { font-size: 20px; font-weight: 700; }
 
 /* ── 모달 ─────────────────────────────── */
 .modal-backdrop {
@@ -132,6 +134,8 @@ button { font: inherit; color: inherit; }
 .file-summary { display: flex; align-items: center; justify-content: space-between; padding: 22px 26px; }
 .file-summary-badges { display: flex; gap: 8px; }
 .detail-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 32px; align-items: start; }
+.stage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stage-panel { min-width: 0; }
 .preview-frame {
   background: var(--bg-soft); border-radius: 20px; padding: 32px;
   display: flex; justify-content: center;
@@ -154,10 +158,13 @@ button { font: inherit; color: inherit; }
 .verdict-rows { margin: 0; padding: 16px 26px; display: flex; flex-direction: column; gap: 12px; }
 .verdict-rows div { display: flex; justify-content: space-between; }
 .verdict-rows dd { margin: 0; }
-.confidence-bar { margin: 20px 0 8px; }
-.confidence-bar-head { display: flex; justify-content: space-between; margin-bottom: 10px; }
+.risk-bar { margin: 20px 0 8px; }
+.risk-bar-head { display: flex; justify-content: space-between; margin-bottom: 10px; }
 .bar { height: 10px; border-radius: 999px; background: #eee; overflow: hidden; }
 .bar-fill { height: 100%; background: var(--dark); border-radius: 999px; }
+.bar-fill.risk-low { background: var(--green); }
+.bar-fill.risk-suspicious { background: #e67e00; }
+.bar-fill.risk-high { background: var(--red); }
 .explanations { padding: 20px 26px; min-height: 180px; color: var(--text-sub); }
 
 /* ── 접근 차단 ─────────────────────────────── */
