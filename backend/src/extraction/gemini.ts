@@ -4,16 +4,17 @@ import type { ExtractedFields } from "../../../shared/api-types.js";
 import {
   EXTRACTION_INSTRUCTIONS,
   ExtractionError,
-  ExtractionSchema,
+  GeminiResponseSchema,
   docxText,
   type DocumentExtractor,
   type ExtractionInput,
+  type ExtractionOutput,
 } from "./types.js";
 
 /** 무료 등급에서 쓸 수 있는 모델. AI Studio 에서 다른 모델을 쓰려면 GEMINI_MODEL 로 바꾼다 */
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
-const { $schema: _ignored, ...RESPONSE_SCHEMA } = z.toJSONSchema(ExtractionSchema) as Record<string, unknown>;
+const { $schema: _ignored, ...RESPONSE_SCHEMA } = z.toJSONSchema(GeminiResponseSchema) as Record<string, unknown>;
 
 export class GeminiExtractor implements DocumentExtractor {
   private readonly ai: GoogleGenAI;
@@ -27,7 +28,7 @@ export class GeminiExtractor implements DocumentExtractor {
     this.ai = new GoogleGenAI({ apiKey });
   }
 
-  async extract(input: ExtractionInput, signal: AbortSignal): Promise<ExtractedFields> {
+  async extract(input: ExtractionInput, signal: AbortSignal): Promise<ExtractionOutput> {
     const parts = await documentParts(input);
     let text: string | undefined;
     for (let attempt = 0; ; attempt++) {
@@ -37,7 +38,7 @@ export class GeminiExtractor implements DocumentExtractor {
           contents: [
             {
               role: "user",
-              parts: [...parts, { text: `파일 이름: ${input.originalName}\n이 서류의 값을 옮겨 적어 줘.` }],
+              parts: [...parts, { text: `파일 이름: ${input.originalName}\n[1] 값을 옮겨 적고 [2] AI 생성·수정 흔적을 판독해 줘.` }],
             },
           ],
           config: {
@@ -68,11 +69,12 @@ export class GeminiExtractor implements DocumentExtractor {
     } catch (err) {
       throw new ExtractionError("AI 응답을 해석하지 못했어요. 다시 검사해 주세요.", { cause: err });
     }
-    const parsed = ExtractionSchema.safeParse(json);
+    const parsed = GeminiResponseSchema.safeParse(json);
     if (!parsed.success) {
       throw new ExtractionError("AI가 읽은 값의 형식이 맞지 않아요. 다시 검사해 주세요.", { cause: parsed.error });
     }
-    return parsed.data;
+    // Word 는 글자만 보내서 이미지 판독을 할 수 없다
+    return { fields: parsed.data.fields, aiTraces: input.kind === "document" ? null : parsed.data.aiTraces };
   }
 }
 

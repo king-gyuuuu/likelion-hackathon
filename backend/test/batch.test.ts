@@ -10,20 +10,23 @@ import {
   type ExtractedFields,
 } from "../../shared/api-types.js";
 import { createApp } from "../src/app.js";
-import type { DocumentExtractor } from "../src/extraction/types.js";
+import type { AiTraces, DocumentExtractor, ExtractionOutput } from "../src/extraction/types.js";
 import { FileService } from "../src/service.js";
 import { Store } from "../src/store.js";
 import { certificateJpeg, fields, transcriptPdf } from "./fixtures.js";
 
 /** Gemini 대신 파일 이름으로 정해 둔 값을 돌려주는 가짜 추출기 (API 키·비용 없이 테스트) */
 class FakeExtractor implements DocumentExtractor {
-  constructor(private readonly byName: Record<string, ExtractedFields | Error>) {}
-  async extract({ originalName }: { originalName: string }): Promise<ExtractedFields> {
+  constructor(
+    private readonly byName: Record<string, ExtractedFields | Error>,
+    private readonly traces: Record<string, AiTraces> = {},
+  ) {}
+  async extract({ originalName }: { originalName: string }): Promise<ExtractionOutput> {
     const v = this.byName[originalName];
     if (!v) throw new Error(`unknown ${originalName}`);
     if (v instanceof Error) throw v;
     await new Promise((r) => setTimeout(r, 20));
-    return v;
+    return { fields: v, aiTraces: this.traces[originalName] ?? { likelihood: "none", summary: "흔적 없음.", findings: [] } };
   }
 }
 

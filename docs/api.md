@@ -23,6 +23,7 @@ POST /api/files + batchId         → 같은 지원자 묶음에 서류 추가
 GET  /api/batches/:batchId (폴링)  → 1차 교차검증 결과 + 파일별 2차 상태
 GET  /api/batches                 → 지원자 묶음 목록 (불일치·위조 의심 개수)
 GET  /api/files  (1~2초마다)       → 파일별 status: queued → analyzing → completed | failed
+                                     (completed 는 서버 검사와 Gemini AI 판독이 모두 끝난 뒤. 보통 5~10초)
 GET  /api/files/:fileId           → 2차 판별 상세 (판별, 신뢰도, 설명, 의심 영역)
 GET  /api/files/:fileId/content   → 미리보기용 원본
 DELETE /api/files/:fileId         → 원본·결과 즉시 삭제
@@ -259,7 +260,7 @@ const res = await fetch(`${API}/api/files`, {
 - `confidence`: **쓰지 마세요 (호환용으로만 남김).** "표시된 판정에 대한 확신"이라, 위조 의심 95(가장 위험)와 위조 가능성 낮음 90(가장 안전)이 둘 다 높게 나와 헷갈려요.
 - `stages.editing` / `stages.ai`: **2차·3차 단계별 결과.** 화면에서 단계를 나눠 보여 줄 때 쓰세요. 기존 `verdict`·`explanations`·`regions`는 그대로 있어서, 단계 구분 없이 써도 동작해요.
 - `explanations`: 항상 1개 이상, 중요한 순서. `stage`로 2차(`editing`)·3차(`ai`)를 구분하고, `severity`로 색을 나누고 `source`로 근거 태그를 붙여 주세요.
-  - `source`: `metadata`(생성·수정 기록) · `structure`(파일 내부 구조) · `font`(글꼴) · `exif`(사진 정보) · `ela`(픽셀 분석: 압축 흔적, 복제 영역, 순수 검정 글자)
+  - `source`: `metadata`(생성·수정 기록) · `structure`(파일 내부 구조) · `font`(글꼴) · `exif`(사진 정보) · `ela`(픽셀 분석: 압축 흔적, 복제 영역, 순수 검정 글자) · `ai_vision`(3차 AI 판독, **"AI 판독" 태그로 사람 확인이 필요하다고 표시해 주세요**)
 - `notice`: 결과 화면에 항상 보여 주세요 (REQ-003 수용 기준 4)
 - `isMock`: 지금은 항상 `false` (실제 분석)
 - 목록(`FileItem.summary`)에도 `stages: { editing, ai }`로 단계별 판별이 들어 있어요. 묶음 요약에는 `editingSuspectedCount`, `aiSuspectedCount`가 있어요.
@@ -279,7 +280,9 @@ const res = await fetch(`${API}/api/files`, {
 | 2차 | `IMG_PURE_BLACK_TEXT` | 스캔본인데 일부 글자만 노이즈 없는 완전한 검정 (영역 표시). 스캔형 PDF 도 같음 |
 | 2차 | `DOCX_TRACKED_CHANGES`, `DOCX_DIFFERENT_EDITOR` 등 | Word 변경 추적, 작성자 ≠ 수정자 |
 | 2차 참고 | `IMG_NO_METADATA`, `IMG_DEVICE_INFO`, `PDF_SIGNED`, `PDF_PERMISSION_LOCKED`, `PDF_SCAN_IMAGE_CHECKED` | 메타데이터 없음(메신저 전송 등), 카메라·스캐너 정보, 전자서명, 편집·복사 제한(대학 증명서에 흔함), 스캔 그림 검사 완료. 위조 근거 아님 |
-| 3차 | `PDF_AI_TOOL`, `IMG_AI_TOOL`, `IMG_AI_MARK` | AI 도구 기록, AI 생성 표시(C2PA, SynthID 등) |
+| 3차 | `AI_VISION`, `AI_VISION_TRACE` | **Gemini 가 서류 이미지를 보고 판독한 AI 생성·수정 흔적** (뭉개진 글자, 일부만 다른 글꼴·선명도, 깨진 직인 등). 위치는 `stages.ai.regions` 에 있어요. AI 판단이라 "원본과 직접 확인" 문구가 붙어요 |
+| 3차 | `PDF_AI_TOOL`, `IMG_AI_TOOL`, `IMG_AI_MARK` | 파일에 남은 AI 도구 기록, AI 생성 표시(C2PA, SynthID 등) |
+| 3차 참고 | `AI_VISION_CLEAR`, `AI_VISION_OFF`, `AI_VISION_FAILED`, `AI_VISION_SKIPPED` | AI 판독 결과 흔적 없음 / 기능 꺼짐(키 없음) / 판독 실패 / Word 라 판독 안 함 |
 
 ### 의심 영역 그리기 (FEAT-005)
 

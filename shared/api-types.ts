@@ -68,8 +68,9 @@ export type EvidenceSource =
   | "metadata" // 파일 생성·수정 정보
   | "structure" // PDF·문서 내부 구조 (수정 이력 등)
   | "font" // 글꼴 분석
-  | "ela" // 이미지 압축 흔적 분석 (보조 지표)
-  | "exif"; // 사진 촬영·편집 정보
+  | "ela" // 픽셀 분석: 압축 흔적(보조 지표), 직인 복제, 덧붙인 검정 글자
+  | "exif" // 사진 촬영·편집 정보
+  | "ai_vision"; // 3차: AI(Gemini)가 서류 이미지를 보고 판독. 틀릴 수 있어 사람 확인 필요
 
 export type Severity = "info" | "low" | "medium" | "high";
 
