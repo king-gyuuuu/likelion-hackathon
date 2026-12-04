@@ -1,6 +1,10 @@
+// 검사 진행 (FEAT-006, FEAT-008)
 import React from 'react';
-import { AlertTriangle } from 'lucide-react';
-import { InspectionFileItem } from '../types/inspection';
+import { Link } from 'react-router-dom';
+import { ArrowRightIcon, FileIcon, ImageIcon, RefreshIcon, UploadIcon, WarnIcon } from '../components/Icons';
+import { SegmentedBar } from '../components/viz/Charts';
+import { RiskBadge } from '../components/viz/Risk';
+import type { InspectionFileItem } from '../types/inspection';
 
 interface ProgressPageProps {
   files: InspectionFileItem[];
@@ -9,119 +13,90 @@ interface ProgressPageProps {
   onGoToResults: () => void;
 }
 
-export const ProgressPage: React.FC<ProgressPageProps> = ({
-  files,
-  onRetryInspection,
-  onRefreshStatus,
-  onGoToResults,
-}) => {
-  const waitingCount = files.filter((f) => f.status === '대기').length;
-  const inspectingCount = files.filter((f) => f.status === '검사 중').length;
-  const completedCount = files.filter((f) => f.status === '완료').length;
-  const failedCount = files.filter((f) => f.status === '실패').length;
+const STEP_INDEX: Record<InspectionFileItem['status'], number> = { '업로드 중': 0, 대기: 0, '검사 중': 1, 완료: 2, 실패: 1 };
 
-  const failedFiles = files.filter((f) => f.status === '실패');
+export const ProgressPage: React.FC<ProgressPageProps> = ({ files, onRetryInspection, onRefreshStatus, onGoToResults }) => {
+  const count = (s: InspectionFileItem['status']) => files.filter((f) => f.status === s).length;
+  const waiting = count('대기'), running = count('검사 중'), done = count('완료'), failed = count('실패');
+  const total = files.length;
+  const pct = total ? Math.round(((done + failed) / total) * 100) : 0;
+  const live = waiting + running > 0;
+
+  if (total === 0) {
+    return (
+      <div className="page">
+        <section className="card empty-hero">
+          <span className="empty-icon"><UploadIcon size={28} /></span>
+          <h2>검사 중인 파일이 없어요</h2>
+          <p>업로드 화면에서 서류를 올리면 여기에서 파일마다 검사가 진행되는 모습을 볼 수 있어요.</p>
+          <Link to="/upload" className="btn btn-primary btn-lg">서류 올리기 <ArrowRightIcon /></Link>
+        </section>
+      </div>
+    );
+  }
 
   return (
-    <div className="page-container progress-page">
-      <div className="page-header-row">
-        <div>
-          <h1>검사 진행</h1>
-          <p className="page-subtitle">
-            파일은 한 번에 5개 이하, 파일당 20MB 이하로 검사하며 업로드 24시간 후 자동 삭제됩니다.
-          </p>
+    <div className="page">
+      <section className="card progress-hero">
+        <div className="progress-top">
+          <div>
+            <div className="hero-label">{live ? <span className="live"><i />검사 진행 중</span> : '모든 검사가 끝났어요'}</div>
+            <div className="hero-figure">{pct}<span>% · {done + failed} / {total}개 처리</span></div>
+          </div>
+          <div className="progress-actions">
+            <button type="button" className="btn btn-ghost" onClick={onRefreshStatus}><RefreshIcon /> 새로고침</button>
+            <button type="button" className="btn btn-primary" disabled={done === 0} onClick={onGoToResults}>결과 대시보드 <ArrowRightIcon /></button>
+          </div>
         </div>
+        <SegmentedBar total={total} ariaLabel="검사 상태"
+          segments={[
+            { key: 'done', label: '완료', value: done, tone: 'done' },
+            { key: 'running', label: '검사 중', value: running, tone: 'running' },
+            { key: 'waiting', label: '대기', value: waiting, tone: 'waiting' },
+            { key: 'failed', label: '실패', value: failed, tone: 'failed' },
+          ]} />
+      </section>
 
-        <button
-          type="button"
-          className="btn-primary-large"
-          disabled={completedCount === 0}
-          onClick={onGoToResults}
-        >
-          결과 확인
-        </button>
-      </div>
-
-      <div className="summary-grid">
-        <div className="summary-card">
-          <div className="summary-label">대기</div>
-          <div className="summary-value">{waitingCount}건</div>
-        </div>
-        <div className="summary-card">
-          <div className="summary-label">검사 중</div>
-          <div className="summary-value">{inspectingCount}건</div>
-        </div>
-        <div className="summary-card">
-          <div className="summary-label">완료</div>
-          <div className="summary-value">{completedCount}건</div>
-        </div>
-        <div className="summary-card">
-          <div className="summary-label">실패</div>
-          <div className="summary-value">{failedCount}건</div>
-        </div>
-      </div>
-
-      <section className="section-block">
-        <h2 className="section-title">파일별 검사 상태</h2>
-
-        {files.length === 0 ? (
-          <div className="empty-box">현재 검사 중인 파일이 없습니다. 업로드 화면에서 파일을 먼저 올려주세요.</div>
-        ) : (
-          <div className="file-list-box">
-            {files.map((item) => (
-              <div key={item.fileId} className="file-row">
-                <div className="file-info">
-                  <div className="file-name">{item.fileName}</div>
-                  <div className="file-meta">
-                    {item.category} · 업로드 {item.uploadedAt}
-                  </div>
+      <section className="card">
+        <header className="card-head">
+          <div><h2>파일별 진행</h2><p>파일마다 따로 검사해서, 하나가 실패해도 나머지는 계속돼요.</p></div>
+        </header>
+        <ul className="progress-list">
+          {files.map((f) => {
+            const step = STEP_INDEX[f.status];
+            const isFail = f.status === '실패';
+            return (
+              <li key={f.fileId} className={isFail ? 'is-failed' : ''}>
+                <span className="file-glyph">{f.category === '이미지' ? <ImageIcon /> : <FileIcon />}</span>
+                <div className="progress-info">
+                  <span className="file-name">{f.fileName}</span>
+                  <span className="file-meta">{f.category} · 업로드 {f.uploadedAt}</span>
                 </div>
-
-                <div className="file-actions">
-                  <span
-                    className={`status-badge ${
-                      item.status === '완료'
-                        ? 'badge-done'
-                        : item.status === '검사 중' || item.status === '대기'
-                        ? 'badge-progress'
-                        : 'badge-fail'
-                    }`}
-                  >
-                    {item.status}
-                  </span>
-
-                  {item.status === '실패' && (
-                    <button
-                      type="button"
-                      className="btn-primary-small"
-                      onClick={() => onRetryInspection(item.fileId)}
-                    >
-                      다시 검사
-                    </button>
+                <ol className={`stepper${isFail ? ' failed' : ''}`} aria-label={`${f.fileName} 진행 단계: ${f.status}`}>
+                  {['접수', '2·3차 검사', '완료'].map((label, i) => (
+                    <li key={label} className={i < step || (i === step && f.status === '완료') ? 'done' : i === step ? (isFail ? 'fail' : 'now') : ''}>
+                      <i aria-hidden="true" />{label}
+                    </li>
+                  ))}
+                </ol>
+                <div className="progress-result">
+                  {f.status === '완료' && f.riskLevel ? (
+                    <Link to={`/results/${encodeURIComponent(f.fileId)}`} className="result-link">
+                      <RiskBadge level={f.riskLevel} score={f.riskScore} /> <ArrowRightIcon size={14} />
+                    </Link>
+                  ) : isFail ? (
+                    <button type="button" className="btn btn-sm" onClick={() => onRetryInspection(f.fileId)}><RefreshIcon size={14} /> 다시 검사</button>
+                  ) : (
+                    <span className="muted">{f.status === '검사 중' ? '분석 중…' : '차례를 기다리는 중'}</span>
                   )}
                 </div>
-              </div>
-            ))}
-
-            {failedFiles.map((failed) => (
-              <div key={`err_${failed.fileId}`} className="inline-fail-row">
-                <div className="inline-fail-left">
-                  <AlertTriangle size={20} color="#374151" />
-                  <div>
-                    <div className="inline-fail-title">{failed.fileName} 검사에 실패했습니다</div>
-                    <div className="inline-fail-desc">
-                      {failed.errorMessage ||
-                        '분석 중 연결이 끊겨 검사를 마치지 못했습니다. 다른 파일의 검사에는 영향이 없습니다.'}
-                    </div>
-                  </div>
-                </div>
-                <button type="button" className="btn-outline" onClick={onRefreshStatus}>
-                  새로고침
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+                {isFail && (
+                  <p className="progress-error"><WarnIcon size={16} /> {f.errorMessage ?? '검사를 마치지 못했어요. 다른 파일의 검사에는 영향이 없어요.'}</p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </section>
     </div>
   );

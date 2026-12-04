@@ -1,7 +1,8 @@
+// 서류 업로드 (FEAT-001, FEAT-002, FEAT-006)
 import React, { useRef, useState } from 'react';
-import { Upload, RotateCw, Trash2 } from 'lucide-react';
-import { InspectionFileItem } from '../types/inspection';
+import { ArrowRightIcon, CompareIcon, FileIcon, ImageIcon, LayersIcon, RefreshIcon, SparkIcon, TrashIcon, UploadIcon } from '../components/Icons';
 import { ACCEPT_ATTR } from '../services/api';
+import type { InspectionFileItem } from '../types/inspection';
 
 interface UploadPageProps {
   variant: 'default' | 'input-error' | 'upload-failure';
@@ -17,18 +18,23 @@ interface UploadPageProps {
   replaceTargetId: string | null;
 }
 
+const STATUS_CLASS: Record<InspectionFileItem['status'], string> = {
+  '업로드 중': 'analyzing',
+  대기: 'queued',
+  '검사 중': 'analyzing',
+  완료: 'completed',
+  실패: 'failed',
+};
+
+const STEPS = [
+  { no: '1차', icon: <CompareIcon />, title: '서류끼리 대조', desc: 'AI가 이름·날짜·성적을 읽고, 이력서와 증명서가 서로 맞는지 코드로 비교해요.' },
+  { no: '2차', icon: <LayersIcon />, title: '편집 프로그램 흔적', desc: '가려진 글자, 한 칸만 다른 글꼴, 덧붙여 저장한 흔적, 편집 기록, 픽셀 이상을 찾아요.' },
+  { no: '3차', icon: <SparkIcon />, title: 'AI 생성 표시', desc: '파일에 AI로 만들었다는 표시(C2PA·SynthID 등)가 남아 있는지 확인해요.' },
+];
+
 export const UploadPage: React.FC<UploadPageProps> = ({
-  variant,
-  files,
-  retryingIds,
-  inlineErrorBanner,
-  onSelectFiles,
-  onRetryFile,
-  onReplaceFile,
-  onRemoveFile,
-  onStartInspection,
-  replaceInputRef,
-  replaceTargetId,
+  files, retryingIds, inlineErrorBanner, onSelectFiles, onRetryFile, onReplaceFile, onRemoveFile, onStartInspection,
+  replaceInputRef, replaceTargetId,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -36,210 +42,112 @@ export const UploadPage: React.FC<UploadPageProps> = ({
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      onSelectFiles(e.dataTransfer.files);
-    }
+    if (e.dataTransfer.files?.length) onSelectFiles(e.dataTransfer.files);
   };
 
-  const hasFailedFiles = files.some((f) => f.status === '실패');
-  // 서버에 접수된 파일이 하나라도 있으면 검사 진행 화면으로 갈 수 있다 (검사는 업로드 즉시 시작됨).
-  const hasReadyFiles = files.some((f) => f.uploaded);
-  const pageCopy = {
-    default: {
-      title: '검사할 파일 올리기',
-      subtitle: '이미지·문서·PDF를 올리면 위조 가능성과 근거, 신뢰도를 확인할 수 있습니다.',
-      dropzoneTitle: '파일을 여기로 끌어놓거나 선택하세요',
-      dropzoneMeta: 'PDF·JPG·PNG·WEBP·Word(.docx) · 한 번에 최대 5개 · 파일당 20MB 이하',
-      sectionTitle: '업로드한 파일',
-    },
-    'input-error': {
-      title: '검사 파일 업로드',
-      subtitle: '허용 형식은 이미지·PDF·문서이며 최대 5개, 파일당 20MB까지 가능합니다.',
-      dropzoneTitle: '파일을 선택하거나 여기에 끌어 놓으세요',
-      dropzoneMeta: '이미지·PDF·문서 · 최대 5개 · 파일당 20MB',
-      sectionTitle: '선택한 파일',
-    },
-    'upload-failure': {
-      title: '파일 업로드',
-      subtitle:
-        '한 번에 5개 이하, 파일당 20MB 이하의 이미지·문서·PDF를 올릴 수 있습니다. 업로드된 파일은 24시간 후 자동 삭제됩니다.',
-      dropzoneTitle: '여기에 파일을 끌어 놓거나 클릭해 선택하세요',
-      dropzoneMeta: '',
-      sectionTitle: '업로드 목록',
-    },
-  }[variant];
-  const orderedFiles =
-    variant === 'upload-failure'
-      ? [...files].sort((a, b) => Number(b.status === '실패') - Number(a.status === '실패'))
-      : files;
+  const uploaded = files.filter((f) => f.uploaded).length;
+  const failed = files.filter((f) => f.status === '실패').length;
+  const busy = files.some((f) => f.status === '업로드 중');
 
   return (
-    <div className={`page-container upload-page upload-page--${variant}`}>
-      <div className="page-header">
-        <h1>{pageCopy.title}</h1>
-        <p className="page-subtitle">{pageCopy.subtitle}</p>
-      </div>
-
-      <div
-        className={`dropzone ${isDragging ? 'dragging' : ''}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragging(true);
-        }}
-        onDragLeave={() => setIsDragging(false)}
-        onDrop={handleDrop}
-        onClick={() => fileInputRef.current?.click()}
-      >
-        {variant === 'default' && <Upload size={28} className="dropzone-icon" />}
-        <div className="dropzone-title">{pageCopy.dropzoneTitle}</div>
-        {pageCopy.dropzoneMeta && <div className="dropzone-meta">{pageCopy.dropzoneMeta}</div>}
-        <button
-          type="button"
-          className="btn-outline"
-          onClick={(e) => {
-            e.stopPropagation();
-            fileInputRef.current?.click();
-          }}
-        >
-          파일 선택
-        </button>
-        {variant === 'default' && (
-          <div className="dropzone-notice">업로드한 자료는 24시간 후 자동 삭제됩니다.</div>
-        )}
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept={ACCEPT_ATTR}
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0) {
-              onSelectFiles(e.target.files);
-              e.target.value = '';
-            }
-          }}
-        />
-        <input
-          ref={replaceInputRef}
-          type="file"
-          accept={ACCEPT_ATTR}
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            if (e.target.files && e.target.files[0] && replaceTargetId) {
-              onReplaceFile(replaceTargetId, e.target.files[0]);
-              e.target.value = '';
-            }
-          }}
-        />
-      </div>
-
-      <section className="section-block">
-        <h2 className="section-title">{pageCopy.sectionTitle}</h2>
-
-        {files.length === 0 ? (
-          <div className="empty-box">아직 업로드된 파일이 없습니다. 위 영역에 파일을 추가해 주세요.</div>
-        ) : (
-          <div className="file-list-box">
-            {orderedFiles.map((item) => {
-              const isRetrying = retryingIds.has(item.fileId);
-              return (
-                <div key={item.fileId} className="file-row">
-                  <div className="file-info">
-                    <div className="file-name">{item.fileName}</div>
-                    <div className="file-meta">
-                      {variant === 'default'
-                        ? `${item.category} · ${item.uploadedAt}`
-                        : `형식 ${item.category} · 업로드 ${item.uploadedAt}`}
-                    </div>
-                  </div>
-
-                  <div className="file-actions">
-                    {item.status === '실패' && (
-                      <button
-                        type="button"
-                        className="btn-mini"
-                        disabled={isRetrying}
-                        onClick={() => onRetryFile(item.fileId)}
-                      >
-                        <RotateCw size={13} />
-                        {isRetrying ? '재시도 중...' : '다시 시도'}
-                      </button>
-                    )}
-
-                    <span
-                      className={`status-badge ${
-                        item.status === '완료'
-                          ? 'badge-done'
-                          : item.status === '검사 중' || item.status === '대기' || item.status === '업로드 중'
-                          ? 'badge-progress'
-                          : 'badge-fail'
-                      }`}
-                    >
-                      {item.status}
-                    </span>
-
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      title="목록에서 제거"
-                      onClick={() => onRemoveFile(item.fileId)}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {variant === 'input-error' && (
-        <div className="upload-expiry-note">업로드 자료는 24시간 후 자동 삭제됩니다.</div>
-      )}
-
-      {variant === 'default' && (hasFailedFiles || inlineErrorBanner) && (
-        <div className="warning-banner">
-          <div className="warning-banner-title">교체가 필요한 파일이 있습니다</div>
-          <div className="warning-banner-desc">
-            {inlineErrorBanner ||
-              '지원하지 않는 형식, 빈 파일, 암호화된 PDF는 검사할 수 없습니다. 다른 파일로 교체해 주세요.'}
-          </div>
-          <div className="warning-banner-links">
-            <button type="button" className="text-link-btn" onClick={() => fileInputRef.current?.click()}>
-              파일 수정
-            </button>
-            <button type="button" className="text-link-btn" onClick={() => fileInputRef.current?.click()}>
-              다시 업로드
-            </button>
-            {hasFailedFiles && (
-              <button
-                type="button"
-                className="text-link-btn"
-                onClick={() => {
-                  const firstFailed = files.find((f) => f.status === '실패');
-                  if (firstFailed) onRetryFile(firstFailed.fileId);
-                }}
-              >
-                다시 시도
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {variant === 'default' && (
-        <div className="bottom-action-bar">
-          <button
-            type="button"
-            className="btn-primary-large"
-            disabled={!hasReadyFiles}
-            onClick={onStartInspection}
+    <div className="page">
+      <div className="upload-grid">
+        <div className="upload-main">
+          <div
+            className={`dropzone${isDragging ? ' dragging' : ''}`}
+            role="button" tabIndex={0} aria-label="파일 선택 또는 끌어 놓기"
+            onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
           >
-            검사 진행 보기
-          </button>
+            <span className="dropzone-icon"><UploadIcon size={26} /></span>
+            <strong>여기에 파일을 끌어 놓거나 눌러서 선택하세요</strong>
+            <p>PDF · JPG · PNG · WEBP · Word(.docx) · 한 번에 최대 5개 · 파일당 20MB</p>
+            <span className="btn btn-primary">파일 선택</span>
+            <small>같은 지원자의 서류(이력서 + 증명서)를 함께 올리면 1차 서류 대조까지 해요</small>
+            <input ref={fileInputRef} type="file" multiple accept={ACCEPT_ATTR} hidden
+              onChange={(e) => { if (e.target.files?.length) { onSelectFiles(e.target.files); e.target.value = ''; } }} />
+            <input ref={replaceInputRef} type="file" accept={ACCEPT_ATTR} hidden
+              onChange={(e) => { if (e.target.files?.[0] && replaceTargetId) { onReplaceFile(replaceTargetId, e.target.files[0]); e.target.value = ''; } }} />
+          </div>
+
+          {inlineErrorBanner && (
+            <div className="inline-alert" role="alert">
+              <strong>교체가 필요한 파일이 있어요</strong>
+              <p>{inlineErrorBanner}</p>
+            </div>
+          )}
+
+          <section className="card">
+            <header className="card-head">
+              <div>
+                <h2>올린 파일</h2>
+                <p>{files.length === 0 ? '아직 없어요' : `${files.length}개 · 접수 ${uploaded}개${failed ? ` · 실패 ${failed}개` : ''}`}</p>
+              </div>
+              <button type="button" className="btn btn-primary" disabled={uploaded === 0 || busy} onClick={onStartInspection}>
+                검사 진행 보기 <ArrowRightIcon />
+              </button>
+            </header>
+            {files.length === 0 ? (
+              <p className="viz-empty">파일을 올리면 바로 검사가 시작되고, 여기에서 접수 상태를 볼 수 있어요.</p>
+            ) : (
+              <ul className="upload-list">
+                {files.map((item) => {
+                  const retrying = retryingIds.has(item.fileId);
+                  return (
+                    <li key={item.fileId} className={item.status === '실패' ? 'is-failed' : ''}>
+                      <span className="file-glyph">{item.category === '이미지' ? <ImageIcon /> : <FileIcon />}</span>
+                      <div className="upload-info">
+                        <span className="file-name">{item.fileName}</span>
+                        <span className="file-meta">
+                          {item.category} · {(item.sizeBytes / 1_000_000).toFixed(1)} MB
+                          {item.status === '실패' && item.errorMessage ? <> · <em>{item.errorMessage}</em></> : null}
+                        </span>
+                      </div>
+                      <span className={`status status-${STATUS_CLASS[item.status]}`}><i aria-hidden="true" />{item.status === '완료' ? '접수됨' : item.status}</span>
+                      {item.status === '실패' && (
+                        <button type="button" className="btn btn-sm" disabled={retrying} onClick={() => onRetryFile(item.fileId)}>
+                          <RefreshIcon size={14} /> {retrying ? '재시도 중…' : item.errorType === 'NETWORK_ERROR' ? '다시 시도' : '파일 교체'}
+                        </button>
+                      )}
+                      <button type="button" className="btn-icon danger" title={`${item.fileName} 제거`} onClick={() => onRemoveFile(item.fileId)}>
+                        <TrashIcon /><span className="sr-only">제거</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
-      )}
+
+        <aside className="upload-side">
+          <section className="card">
+            <header className="card-head"><div><h2>이렇게 검사해요</h2><p>올리면 자동으로 세 단계를 거쳐요</p></div></header>
+            <ol className="steps">
+              {STEPS.map((s) => (
+                <li key={s.no}>
+                  <span className="step-icon">{s.icon}</span>
+                  <div>
+                    <strong><span className="stage-no">{s.no}</span>{s.title}</strong>
+                    <p>{s.desc}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+          <section className="card tips">
+            <h3>정확도를 높이려면</h3>
+            <ul>
+              <li>메신저로 받은 사진보다 <b>원본 PDF·원본 파일</b>이 좋아요. 메신저는 파일 기록을 지워요.</li>
+              <li>같은 지원자의 서류를 <b>한 번에</b> 올려야 서류끼리 비교할 수 있어요.</li>
+              <li>결과는 법적 진위 판정이 아니에요. 발급번호가 있으면 발급기관에서 원본을 대조해 주세요.</li>
+            </ul>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 };

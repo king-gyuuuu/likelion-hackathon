@@ -89,9 +89,11 @@ export function FilePreview({ file, regions }: Props) {
           <img src={pages[current - 1]} alt={`${file.originalName} 미리보기 ${current}페이지`}
             onError={() => setPreview({ kind: 'none' })} />
           {pageRegions.map((r, i) => (
-            // 좌표는 0~1 비율이라 미리보기 크기에 그대로 맞는다.
+            // 좌표는 0~1 비율이라 미리보기 크기에 그대로 맞는다. 번호는 아래 목록과 같다.
             <div key={i} className="region" title={r.reason}
-              style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.width * 100}%`, height: `${r.height * 100}%` }} />
+              style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.width * 100}%`, height: `${r.height * 100}%` }}>
+              <span className="region-no">{i + 1}</span>
+            </div>
           ))}
         </div>
       </div>
@@ -101,23 +103,22 @@ export function FilePreview({ file, regions }: Props) {
           {pages.map((_, i) => {
             const flagged = regions.some((r) => r.page === i + 1);
             return (
-              <button key={i} className={`chip${i + 1 === current ? ' chip-active' : ''}`} onClick={() => setPageNo(i + 1)}>
-                {i + 1}페이지{flagged ? ' ●' : ''}
+              <button key={i} className={`chip${i + 1 === current ? ' chip-on' : ''}`} onClick={() => setPageNo(i + 1)}>
+                {i + 1}쪽{flagged ? ' ●' : ''}
               </button>
             );
           })}
         </div>
       )}
 
-      <p className="muted small">
-        {regions.length > 0
-          ? '붉은 테두리로 표시된 부분이 분석기가 지목한 의심 위치입니다. 테두리에 마우스를 올리면 이유가 보입니다.'
-          : '이 파일에서 분석기가 위치를 지목한 의심 영역은 없습니다.'}
-      </p>
-      {pageRegions.length > 0 && (
-        <ul className="region-reasons">
-          {pageRegions.map((r, i) => <li key={i}>{r.reason}</li>)}
-        </ul>
+      {pageRegions.length > 0 ? (
+        <ol className="region-reasons">
+          {pageRegions.map((r, i) => <li key={i}><span className="region-no">{i + 1}</span>{r.reason}</li>)}
+        </ol>
+      ) : (
+        <p className="muted small preview-note">
+          {regions.length > 0 ? '다른 쪽에 의심 위치가 있어요.' : '이 파일에서 위치를 특정한 의심 영역은 없어요. 근거는 오른쪽 목록에서 볼 수 있어요.'}
+        </p>
       )}
     </>
   );

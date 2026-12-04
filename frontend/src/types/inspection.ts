@@ -28,6 +28,9 @@ export interface InspectionFileItem {
   errorMessage?: string;
   /** 실패했을 때 다시 보내기 위해 원본을 들고 있는다 */
   rawFile?: File;
+  /** 검사 진행 화면: 완료된 파일의 위험 점수 */
+  riskScore?: number;
+  riskLevel?: import('./api').RiskLevel;
 }
 
 export interface ActiveModalInfo {

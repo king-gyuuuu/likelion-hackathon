@@ -1,13 +1,18 @@
-// 결과 상세 화면 (FEAT-004, FEAT-005, SPEC-003 / 와이어프레임 06)
+// 결과 상세 (FEAT-004, FEAT-005, SPEC-003)
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { getFileDetail } from '../api/client';
+import { getBatch, getFileDetail } from '../api/client';
 import { ApiError } from '../api/errors';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { FilePreview } from '../components/FilePreview';
+import { ArrowLeftIcon, ArrowRightIcon, CompareIcon, FileIcon, ImageIcon, LayersIcon, SparkIcon } from '../components/Icons';
 import { StatusBadge } from '../components/StatusBadge';
-import { formatDate, formatSize, KIND_LABEL, SEVERITY_LABEL, SOURCE_LABEL, STATUS_LABEL, VERDICT_LABEL } from '../format';
-import type { AnalysisResult, FileItem } from '../types/api';
+import { RiskBadge, RiskMeter } from '../components/viz/Risk';
+import { ScoreBreakdown } from '../components/viz/ScoreBreakdown';
+import {
+  formatDate, formatRemaining, formatSize, formatTime, KIND_LABEL, SEVERITY_LABEL, SEVERITY_POINTS, SOURCE_LABEL,
+} from '../format';
+import type { AnalysisResult, BatchDetailResponse, FileItem, Finding, InspectionStage } from '../types/api';
 
 type LoadState =
   | { kind: 'loading' }
@@ -20,7 +25,6 @@ export default function ResultDetailPage() {
   const { fileId = '' } = useParams();
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [retrying, setRetrying] = useState(false);
-  // 가장 최근 요청의 응답만 반영한다 (다른 파일로 이동했을 때 옛 결과가 덮어쓰지 않게).
   const requestSeq = useRef(0);
 
   const load = useCallback(async () => {
@@ -40,113 +44,165 @@ export default function ResultDetailPage() {
     void load();
   }, [load]);
 
-  async function retry() {
-    setRetrying(true);
-    await load();
-    setRetrying(false);
-  }
-
   if (state.kind === 'denied') return <Navigate to="/access-denied" replace />;
 
   return (
     <div className="page">
-      <h1 className="page-title">검사 결과 상세</h1>
-
-      {state.kind === 'loading' && <p className="muted">불러오는 중…</p>}
-
+      <Link to="/results" className="back"><ArrowLeftIcon /> 결과 대시보드</Link>
+      {state.kind === 'loading' && <div className="skeleton-grid"><div /><div /></div>}
       {state.kind === 'not_completed' && (
-        <div className="card empty">
-          <strong>{state.file.originalName}: {STATUS_LABEL[state.file.status]}</strong>
-          <p className="muted">
-            {state.file.error?.message ?? '아직 검사가 끝나지 않았습니다. 검사가 완료되면 결과 목록에서 다시 열어 주세요.'}
-          </p>
-        </div>
+        <section className="card empty-hero">
+          <h2>{state.file.originalName}</h2>
+          <p><StatusBadge status={state.file.status} /> {state.file.error?.message ?? '아직 검사가 끝나지 않았어요. 완료되면 다시 열어 주세요.'}</p>
+          <Link to="/progress" className="btn">검사 진행 보기</Link>
+        </section>
       )}
-
       {state.kind === 'error' && (
-        <ErrorPanel
-          title="결과를 불러오지 못했습니다"
-          message="서버 연결이 불안정해 결과 조회에 실패했습니다. 잠시 후 다시 시도해 주세요."
-          retryLabel="결과 다시 조회"
-          onRetry={() => void retry()}
-          retrying={retrying}
-        />
+        <ErrorPanel title="결과를 불러오지 못했습니다" message="서버 연결이 불안정해 결과 조회에 실패했습니다. 잠시 후 다시 시도해 주세요."
+          retryLabel="결과 다시 조회" retrying={retrying}
+          onRetry={async () => { setRetrying(true); await load(); setRetrying(false); }} />
       )}
-
       {state.kind === 'ok' && <ResultView key={state.file.fileId} file={state.file} result={state.result} />}
-
-      <div className="page-foot">
-        <Link to="/results" className="text-link">검사 자료 목록으로</Link>
-      </div>
     </div>
   );
 }
 
 function ResultView({ file, result }: { file: FileItem; result: AnalysisResult }) {
-  const v = Math.max(0, Math.min(100, result.confidence));
+  const [batch, setBatch] = useState<BatchDetailResponse | null>(null);
+  useEffect(() => {
+    getBatch(file.batchId).then(setBatch).catch(() => setBatch(null));
+  }, [file.batchId]);
+
+  const stages: InspectionStage[] = ['editing', 'ai'];
+  const verifyNote = result.explanations.find((e) => e.code === 'VERIFY_WITH_ISSUER');
+  const mine = batch?.crossCheck.checks.filter((c) => c.evidence.some((e) => e.fileId === file.fileId)) ?? [];
+  const myMismatch = mine.filter((c) => c.outcome === 'mismatch').length;
+
   return (
     <>
-      <div className="card file-summary">
-        <div>
-          <div className="file-name">{file.originalName}</div>
-          <div className="file-meta">
-            형식 {KIND_LABEL[file.kind]} · {formatSize(file.size)} · 업로드 {formatDate(file.uploadedAt)}
+      {/* ── 머리: 파일 + 위험 점수 ── */}
+      <section className="card detail-head">
+        <div className="detail-file">
+          <span className="file-glyph lg">{file.kind === 'image' ? <ImageIcon size={22} /> : <FileIcon size={22} />}</span>
+          <div>
+            <h2>{file.originalName}</h2>
+            <p className="muted">
+              {KIND_LABEL[file.kind]} · {formatSize(file.size)} · 업로드 {formatDate(file.uploadedAt)} {formatTime(file.uploadedAt)}
+              {' · '}자동 삭제까지 {formatRemaining(file.expiresAt)}
+            </p>
+            <div className="detail-tags">
+              <StatusBadge status={file.status} />
+              {result.isMock && <span className="pill pill-warn">모의 결과</span>}
+            </div>
           </div>
         </div>
-        <div className="file-summary-badges">
-          {result.isMock && <span className="badge badge-mock">모의 결과</span>}
-          <StatusBadge status={file.status} />
+        <div className="detail-score">
+          <div className="detail-score-top">
+            <div>
+              <div className="hero-label">종합 위험 점수</div>
+              <div className="hero-figure">{result.riskScore}<span>/ 100</span></div>
+            </div>
+            <RiskBadge level={result.riskLevel} />
+          </div>
+          <RiskMeter score={result.riskScore} level={result.riskLevel} />
         </div>
+      </section>
+
+      {/* ── 단계별 카드 ── */}
+      <div className="stage-grid">
+        <Link to={`/batches/${encodeURIComponent(file.batchId)}`} className="card stage-card">
+          <div className="stage-card-head"><span className="stage-no">1차</span><CompareIcon /><strong>서류끼리 대조</strong><ArrowRightIcon /></div>
+          {batch?.crossCheck.status === 'completed' ? (
+            <>
+              <div className="stage-card-value">{myMismatch}<small>건 불일치</small></div>
+              <p>이 서류가 들어간 비교 {mine.length}건 중 · 위조 판정이 아닌 확인 요청</p>
+            </>
+          ) : (
+            <>
+              <div className="stage-card-value muted">–</div>
+              <p>{batch?.crossCheck.status === 'waiting' ? 'AI가 서류를 읽는 중이에요' : batch?.crossCheck.message ?? '교차검증 결과가 없어요'}</p>
+            </>
+          )}
+        </Link>
+        {stages.map((st) => {
+          const s = result.stages[st];
+          const n = s.explanations.filter((e) => e.severity !== 'info').length;
+          return (
+            <div key={st} className="card stage-card">
+              <div className="stage-card-head">
+                <span className="stage-no">{st === 'editing' ? '2차' : '3차'}</span>
+                {st === 'editing' ? <LayersIcon /> : <SparkIcon />}
+                <strong>{st === 'editing' ? '편집 프로그램 흔적' : 'AI 생성 표시'}</strong>
+              </div>
+              <div className="stage-card-value">{s.riskScore}<small>점</small><RiskBadge level={s.riskLevel} /></div>
+              <RiskMeter score={s.riskScore} level={s.riskLevel} compact />
+              <p>{n > 0 ? `근거 ${n}개` : '점수를 올린 근거 없음'}{st === 'ai' ? ' · 파일 속 AI 표시만 확인하는 기본 검사' : ''}</p>
+            </div>
+          );
+        })}
       </div>
 
-      <div className="card notice">
-        <strong className="notice-title">주의 안내</strong>
-        <p>{result.notice}</p>
-      </div>
-
+      {/* ── 미리보기 + 근거 ── */}
       <div className="detail-grid">
-        <section>
-          <h2 className="section-title">의심 영역 미리보기</h2>
+        <section className="card">
+          <header className="card-head">
+            <div>
+              <h2>의심 위치</h2>
+              <p>{result.regions.length > 0 ? `분석기가 지목한 위치 ${result.regions.length}곳` : '위치를 특정한 근거는 없어요'}</p>
+            </div>
+          </header>
           <FilePreview file={file} regions={result.regions} />
         </section>
 
-        <section>
-          <h2 className="section-title">판별 결과</h2>
-          <div className="card verdict-card">
-            <div className={`verdict-head verdict-${result.verdict}`}>
-              <div className="muted small">판별 결과</div>
-              <div className="verdict-text">{VERDICT_LABEL[result.verdict]}</div>
+        <section className="card">
+          <header className="card-head">
+            <div>
+              <h2>점수가 나온 이유</h2>
+              <p>근거마다 정해진 점수를 더해요 · 높음 +{SEVERITY_POINTS.high} · 보통 +{SEVERITY_POINTS.medium} · 낮음 +{SEVERITY_POINTS.low}</p>
             </div>
-            <dl className="verdict-rows">
-              <div><dt>신뢰도 점수</dt><dd>{v}점</dd></div>
-              <div><dt>검사 상태</dt><dd>{STATUS_LABEL[file.status]}</dd></div>
-            </dl>
-          </div>
-
-          <div className="confidence-bar">
-            <div className="confidence-bar-head">
-              <span>신뢰도 점수</span>
-              <strong>{v} / 100</strong>
-            </div>
-            <div className="bar" role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100}>
-              <div className="bar-fill" style={{ width: `${v}%` }} />
-            </div>
-          </div>
-
-          <h2 className="section-title">판별 설명</h2>
-          <ul className="card explanations">
-            {result.explanations.map((e, i) => (
-              <li key={i} className={`finding finding-${e.severity}`}>
-                <div className="finding-tags">
-                  <span className={`badge badge-severity-${e.severity}`}>{SEVERITY_LABEL[e.severity]}</span>
-                  <span className="badge">{SOURCE_LABEL[e.source]}</span>
+          </header>
+          {stages.map((st) => {
+            const s = result.stages[st];
+            const own = s.explanations;
+            return (
+              <div key={st} className="reason-block">
+                <div className="reason-block-head">
+                  <span className="stage-no">{st === 'editing' ? '2차' : '3차'}</span>
+                  <strong>{st === 'editing' ? '편집 프로그램 흔적' : 'AI 생성 표시'}</strong>
+                  <span className="muted">{s.riskScore}점</span>
                 </div>
-                <p>{e.message}</p>
-              </li>
-            ))}
-          </ul>
+                <ScoreBreakdown findings={own} score={s.riskScore} level={s.riskLevel} />
+                <ul className="findings">
+                  {own.map((f, i) => <FindingRow key={i} f={f} />)}
+                </ul>
+              </div>
+            );
+          })}
+          {verifyNote && <p className="verify-note">{verifyNote.message}</p>}
         </section>
       </div>
+
+      <section className="notice">
+        <strong>주의</strong>
+        <p>{result.notice}</p>
+      </section>
     </>
   );
 }
+
+function FindingRow({ f }: { f: Finding }) {
+  const pts = SEVERITY_POINTS[f.severity];
+  return (
+    <li className={`finding sev-${f.severity}`}>
+      <span className="finding-pts">{pts > 0 ? `+${pts}` : '참고'}</span>
+      <div>
+        <p>{f.message}</p>
+        <div className="finding-tags">
+          <span className={`sev-tag sev-${f.severity}`}>{SEVERITY_LABEL[f.severity]}</span>
+          <span className="src-tag">{SOURCE_LABEL[f.source]}</span>
+        </div>
+      </div>
+    </li>
+  );
+}
+

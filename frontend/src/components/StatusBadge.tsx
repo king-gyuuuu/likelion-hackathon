@@ -1,10 +1,12 @@
-import type { FileStatus, Verdict } from '../types/api';
-import { STATUS_LABEL, VERDICT_LABEL } from '../format';
+import { STATUS_LABEL } from '../format';
+import type { FileStatus } from '../types/api';
 
+/** 파일 처리 상태 (대기·검사 중·완료·실패). 점 + 글자 */
 export function StatusBadge({ status }: { status: FileStatus }) {
-  return <span className={`badge badge-${status}`}>{STATUS_LABEL[status]}</span>;
-}
-
-export function VerdictBadge({ verdict }: { verdict: Verdict }) {
-  return <span className={`badge badge-verdict-${verdict}`}>{VERDICT_LABEL[verdict]}</span>;
+  return (
+    <span className={`status status-${status}`}>
+      <i aria-hidden="true" />
+      {STATUS_LABEL[status]}
+    </span>
+  );
 }

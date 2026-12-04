@@ -301,6 +301,8 @@ function ProgressRoute() {
     status: STATUS_LABEL[f.status] as InspectionFileItem['status'],
     errorType: f.error ? 'ANALYSIS_ERROR' : undefined,
     errorMessage: f.error?.message,
+    riskScore: f.summary?.riskScore,
+    riskLevel: f.summary?.riskLevel,
   }));
 
   const retry = async (fileId: string) => {
@@ -315,7 +317,7 @@ function ProgressRoute() {
   return (
     <>
       {loadError && (
-        <div className="page-container" style={{ paddingBottom: 0 }}>
+        <div className="page">
           <ErrorPanel
             title="서버에 연결하지 못했습니다"
             message={`${loadError} 계속 실패하면 업로드 화면으로 돌아가 파일을 다시 선택하세요.`}

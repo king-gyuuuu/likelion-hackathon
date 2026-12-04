@@ -18,6 +18,7 @@ import type {
   UploadResponse,
 } from '../types/api';
 import { ApiError } from './errors';
+import { RISK_THRESHOLD, riskLevelOf, SEVERITY_POINTS } from '../format';
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const flag = (name: string) => new URLSearchParams(window.location.search).getAll('mock').includes(name);
@@ -98,30 +99,31 @@ interface MockResult {
 }
 
 /** 실제 서버처럼 2차·3차 단계별 결과와 종합 결과를 만든다. */
+/** 백엔드와 같은 점수표로 단계 결과를 만든다 (근거 점수 합, 40 이상 위조 의심) */
+function stageOf(explanations: Finding[], regions: SuspiciousRegion[]): StageResult {
+  const riskScore = Math.min(100, explanations.reduce((sum, e) => sum + SEVERITY_POINTS[e.severity], 0));
+  const verdict: Verdict = riskScore >= RISK_THRESHOLD.suspicious ? 'suspected' : 'low_risk';
+  const confidence = verdict === 'suspected' ? Math.min(95, 60 + (riskScore - 40)) : Math.max(55, 90 - riskScore);
+  return { verdict, riskScore, riskLevel: riskLevelOf(riskScore), confidence, explanations, regions };
+}
+
+/** 실제 서버처럼 2차·3차 단계별 결과와 종합 결과를 만든다. (r.verdict·confidence 는 쓰지 않고 근거 점수로 다시 계산) */
 function complete(f: StoredFile, r: MockResult) {
-  const editing: StageResult = {
-    verdict: r.verdict,
-    confidence: r.confidence,
-    explanations: r.explanations.map((e) => ({ ...e, stage: e.stage ?? 'editing' })),
-    regions: r.regions,
-  };
-  const ai: StageResult = {
-    verdict: r.ai?.verdict ?? 'low_risk',
-    confidence: r.ai?.confidence ?? 80,
-    explanations: (r.ai?.explanations ?? [
-      { code: 'AI_NO_TRACE', severity: 'info', source: 'metadata', message: 'AI로 만들거나 고친 흔적을 찾지 못했어요.' },
+  const editing = stageOf(r.explanations.map((e) => ({ ...e, stage: e.stage ?? 'editing' })), r.regions);
+  const ai = stageOf(
+    (r.ai?.explanations ?? [
+      { code: 'AI_NO_TRACE', severity: 'info', source: 'metadata', message: 'AI로 만들었다는 표시를 찾지 못했어요.' },
     ]).map((e) => ({ ...e, stage: 'ai' as const })),
-    regions: [],
-  };
-  // 둘 중 하나라도 위조 의심이면 종합도 위조 의심 (shared/api-types.ts 설명과 같게)
+    [],
+  );
+  const worst = editing.riskScore >= ai.riskScore ? editing : ai;
   const suspected = editing.verdict === 'suspected' || ai.verdict === 'suspected';
   const verdict: Verdict = suspected ? 'suspected' : 'low_risk';
-  const confidence = suspected
-    ? Math.max(...[editing, ai].filter((s) => s.verdict === 'suspected').map((s) => s.confidence))
-    : Math.min(editing.confidence, ai.confidence);
   f.result = {
     verdict,
-    confidence,
+    riskScore: worst.riskScore,
+    riskLevel: worst.riskLevel,
+    confidence: worst.confidence,
     explanations: [...editing.explanations, ...ai.explanations],
     regions: [...editing.regions, ...ai.regions],
     stages: { editing, ai },
@@ -130,7 +132,13 @@ function complete(f: StoredFile, r: MockResult) {
     notice: NOTICE,
   };
   f.item.status = 'completed';
-  f.item.summary = { verdict, confidence, stages: { editing: editing.verdict, ai: ai.verdict } };
+  f.item.summary = {
+    verdict,
+    riskScore: worst.riskScore,
+    riskLevel: worst.riskLevel,
+    confidence: worst.confidence,
+    stages: { editing: editing.verdict, ai: ai.verdict },
+  };
 }
 
 function summarize(s: Session, b: Batch): BatchSummary {
