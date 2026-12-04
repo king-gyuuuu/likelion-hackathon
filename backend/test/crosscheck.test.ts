@@ -108,6 +108,14 @@ describe("교차검증", () => {
     expect(byCode(runCrossChecks([resume(), en], TODAY), "NAME_MATCH")[0].outcome).toBe("skipped");
   });
 
+  it("자격증 이름의 단어 순서만 다르면 같은 자격증으로 본다", () => {
+    const r = resume({ licenses: [{ name: "Engineer Information Processing", acquiredDate: "2025-06-13", number: null }] });
+    const lic = doc("자격증.jpg", fields({ docType: "license", licenses: [{ name: "Information Processing Engineer", acquiredDate: "2025-06-13", number: null }] }));
+    const checks = runCrossChecks([r, lic], TODAY);
+    expect(byCode(checks, "LICENSE_MISSING")).toEqual([]);
+    expect(byCode(checks, "LICENSE_DATE")[0].outcome).toBe("match");
+  });
+
   it("자격증 취득일이 이력서와 다르면 불일치", () => {
     const lic = doc("자격증.jpg", fields({ docType: "license", licenses: [{ name: "정보처리기사", acquiredDate: "2025-06-13", number: "1234" }] }));
     expect(byCode(runCrossChecks([resume(), lic], TODAY), "LICENSE_DATE")[0].outcome).toBe("mismatch");

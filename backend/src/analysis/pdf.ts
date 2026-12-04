@@ -1,6 +1,6 @@
 import { PDFDocument } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import type { Finding, SuspiciousRegion } from "../../../shared/api-types.js";
+import type { SuspiciousRegion } from "../../../shared/api-types.js";
 import {
   AI_TOOLS,
   IMAGE_EDITORS,
@@ -9,6 +9,7 @@ import {
   formatDate,
   throwIfAborted,
   type AnalyzerOutput,
+  type RawFinding,
 } from "./types.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -16,19 +17,69 @@ const MAX_FONT_PAGES = 5;
 const MAX_REGIONS = 5;
 
 export async function analyzePdf(buf: Buffer, signal: AbortSignal): Promise<AnalyzerOutput> {
-  const findings: Finding[] = [];
+  const findings: RawFinding[] = [];
   findings.push(...(await checkMetadata(buf)));
   findings.push(...checkStructure(buf));
   throwIfAborted(signal);
 
   const fonts = await checkFonts(buf, signal);
   findings.push(...fonts.findings);
-  return { findings, regions: fonts.regions };
+  const overlap = checkTextOverlap(fonts.runs);
+  findings.push(...overlap.findings);
+  return { findings, regions: [...fonts.regions, ...overlap.regions] };
+}
+
+/**
+ * 원래 글자를 흰 사각형 등으로 가리고 그 위에 새 글자를 쓰면,
+ * 보이지 않는 원래 글자와 새 글자가 같은 자리에 겹쳐서 남는다.
+ * (똑같은 글자를 두 번 찍어 굵게 보이게 하는 경우는 정상이라 제외)
+ */
+function checkTextOverlap(runs: TextRun[]): AnalyzerOutput {
+  const hits: { a: TextRun; b: TextRun }[] = [];
+  for (let i = 0; i < runs.length; i++) {
+    for (let j = i + 1; j < runs.length; j++) {
+      const a = runs[i];
+      const b = runs[j];
+      if (a.page !== b.page || a.text === b.text) continue;
+      const ix = Math.min(a.rect.x + a.rect.width, b.rect.x + b.rect.width) - Math.max(a.rect.x, b.rect.x);
+      const iy = Math.min(a.rect.y + a.rect.height, b.rect.y + b.rect.height) - Math.max(a.rect.y, b.rect.y);
+      if (ix <= 0 || iy <= 0) continue;
+      const smaller = Math.min(a.rect.width * a.rect.height, b.rect.width * b.rect.height);
+      if (smaller > 0 && (ix * iy) / smaller > 0.5) hits.push({ a, b });
+    }
+  }
+  if (hits.length === 0) return { findings: [], regions: [] };
+
+  const regions: SuspiciousRegion[] = hits.slice(0, MAX_REGIONS).map(({ a, b }) => ({
+    page: a.page,
+    ...pad({
+      x: Math.min(a.rect.x, b.rect.x),
+      y: Math.min(a.rect.y, b.rect.y),
+      width: Math.max(a.rect.x + a.rect.width, b.rect.x + b.rect.width) - Math.min(a.rect.x, b.rect.x),
+      height: Math.max(a.rect.y + a.rect.height, b.rect.y + b.rect.height) - Math.min(a.rect.y, b.rect.y),
+    }),
+    reason: `같은 자리에 "${a.text.slice(0, 20)}"와 "${b.text.slice(0, 20)}"가 겹쳐 있어요.`,
+  }));
+  const { a, b } = hits[0];
+  return {
+    findings: [
+      {
+        code: "PDF_TEXT_OVERLAP",
+        severity: "high",
+        source: "structure",
+        message:
+          `${a.page}쪽 같은 자리에 서로 다른 글자 "${a.text.slice(0, 20)}"와 "${b.text.slice(0, 20)}"가 겹쳐 있어요. ` +
+          "원래 글자를 가리고 그 위에 새로 쓴 흔적일 수 있어요." +
+          (hits.length > 1 ? ` 이런 곳이 모두 ${hits.length}군데 있어요.` : ""),
+      },
+    ],
+    regions,
+  };
 }
 
 /** 생성 프로그램과 생성·수정 날짜 */
-async function checkMetadata(buf: Buffer): Promise<Finding[]> {
-  const findings: Finding[] = [];
+async function checkMetadata(buf: Buffer): Promise<RawFinding[]> {
+  const findings: RawFinding[] = [];
   const doc = await PDFDocument.load(buf, { updateMetadata: false });
   const producer = doc.getProducer()?.trim() ?? "";
   const creator = doc.getCreator()?.trim() ?? "";
@@ -97,8 +148,8 @@ async function checkMetadata(buf: Buffer): Promise<Finding[]> {
 }
 
 /** 저장 후 덧붙여 수정한 흔적(증분 업데이트)과 전자서명 */
-function checkStructure(buf: Buffer): Finding[] {
-  const findings: Finding[] = [];
+function checkStructure(buf: Buffer): RawFinding[] {
+  const findings: RawFinding[] = [];
   const raw = buf.toString("latin1");
   const signed = /\/ByteRange\s*\[/.test(raw);
   const linearized = /\/Linearized\s/.test(raw.slice(0, 2048));
@@ -142,7 +193,7 @@ interface TextRun {
 async function checkFonts(
   buf: Buffer,
   signal: AbortSignal,
-): Promise<{ findings: Finding[]; regions: SuspiciousRegion[] }> {
+): Promise<{ findings: RawFinding[]; regions: SuspiciousRegion[]; runs: TextRun[] }> {
   const pdf = await getDocument({
     data: new Uint8Array(buf),
     isEvalSupported: false,
@@ -200,6 +251,7 @@ async function checkFonts(
         },
       ],
       regions: [],
+      runs,
     };
   }
 
@@ -223,7 +275,7 @@ async function checkFonts(
     }
   }
 
-  if (suspicious.length === 0) return { findings: [], regions: [] };
+  if (suspicious.length === 0) return { findings: [], regions: [], runs };
 
   const regions: SuspiciousRegion[] = suspicious.slice(0, MAX_REGIONS).map(({ run, lineFont }) => ({
     page: run.page,
@@ -247,6 +299,7 @@ async function checkFonts(
       },
     ],
     regions,
+    runs,
   };
 }
 

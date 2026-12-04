@@ -192,6 +192,8 @@ export class FileService {
       createdAt: batch.createdAt.toISOString(),
       fileCount: files.length,
       suspectedCount: files.filter((f) => f.status === "completed" && f.result?.verdict === "suspected").length,
+      editingSuspectedCount: files.filter((f) => f.result?.stages.editing.verdict === "suspected").length,
+      aiSuspectedCount: files.filter((f) => f.result?.stages.ai.verdict === "suspected").length,
       crossCheckStatus: crossCheck.status,
       mismatchCount: crossCheck.summary.mismatch,
       reviewCount: crossCheck.summary.review,

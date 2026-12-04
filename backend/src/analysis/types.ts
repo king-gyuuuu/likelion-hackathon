@@ -1,7 +1,10 @@
 import type { Finding, SuspiciousRegion } from "../../../shared/api-types.js";
 
+/** 분석기가 내는 근거. 어느 단계(2차·3차)인지는 index.ts 에서 코드로 정한다 */
+export type RawFinding = Omit<Finding, "stage">;
+
 export interface AnalyzerOutput {
-  findings: Finding[];
+  findings: RawFinding[];
   regions: SuspiciousRegion[];
 }
 
