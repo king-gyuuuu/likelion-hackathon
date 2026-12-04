@@ -13,7 +13,7 @@ import { ProgressPage } from './pages/ProgressPage';
 import ResultDetailPage from './pages/ResultDetailPage';
 import ResultListPage from './pages/ResultListPage';
 import { UploadPage } from './pages/UploadPage';
-import { detectFileCategory, formatKoreanDate, isPdfEncrypted } from './services/api';
+import { detectFileCategory, formatKoreanDate } from './services/api';
 import type { FileItem, FileKind } from './types/api';
 import type { ActiveModalInfo, FileCategory, InspectionFileItem } from './types/inspection';
 
@@ -50,12 +50,17 @@ export function App() {
         return;
       }
       const message = rejected?.error.message ?? '서버가 이 파일을 받지 않았습니다. 다른 파일로 교체해 주세요.';
+      const encrypted = rejected?.error.code === 'ENCRYPTED_PDF';
       patch(item.fileId, {
         status: '실패',
-        errorType: rejected?.error.code === 'ENCRYPTED_PDF' ? 'ENCRYPTED_PDF' : 'SERVER_REJECTED',
+        errorType: encrypted ? 'ENCRYPTED_PDF' : 'SERVER_REJECTED',
         errorMessage: message,
       });
-      setModal({ type: 'INPUT_ERROR', title: `${item.fileName}을(를) 검사할 수 없습니다`, description: message });
+      setModal(
+        encrypted
+          ? { type: 'ENCRYPTED_PDF', title: '암호화된 PDF는 검사할 수 없습니다', description: message, targetFileId: item.fileId, targetFileName: item.fileName }
+          : { type: 'INPUT_ERROR', title: `${item.fileName}을(를) 검사할 수 없습니다`, description: message },
+      );
     } catch (e) {
       const network = e instanceof ApiError && e.code === 'NETWORK';
       const message = e instanceof ApiError ? e.message : '업로드에 실패했습니다.';
@@ -144,21 +149,8 @@ export function App() {
         rawFile,
       };
 
-      if (await isPdfEncrypted(rawFile)) {
-        setFiles((prev) => [
-          ...prev,
-          { ...base, status: '실패', errorType: 'ENCRYPTED_PDF', errorMessage: '비밀번호로 보호된 암호화 PDF입니다.' },
-        ]);
-        setModal({
-          type: 'ENCRYPTED_PDF',
-          title: '암호화된 PDF는 검사할 수 없습니다',
-          description: `${rawFile.name} 파일이 비밀번호로 보호되어 있어 내용을 읽을 수 없습니다. 보호를 해제한 파일로 교체해 주세요.`,
-          targetFileId: localId,
-          targetFileName: rawFile.name,
-        });
-        continue;
-      }
-
+      // 암호화 PDF 여부는 서버가 판단한다. 전자 증명서는 대부분 "편집 잠금"만 걸린 암호화 PDF라
+      // 브라우저에서 /Encrypt 만 보고 막으면 실제 증명서를 검사할 수 없다. 열기 비밀번호가 있으면 서버가 거부한다.
       validToUpload.push(base);
     }
 

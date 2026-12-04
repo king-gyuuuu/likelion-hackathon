@@ -14,18 +14,6 @@ export function detectFileCategory(file: File): FileCategory | null {
   return null;
 }
 
-export async function isPdfEncrypted(file: File): Promise<boolean> {
-  if (detectFileCategory(file) !== 'PDF') return false;
-  try {
-    const slice = file.slice(0, Math.min(file.size, 65536));
-    const buffer = await slice.arrayBuffer();
-    const text = new TextDecoder('latin1').decode(buffer);
-    return /\/Encrypt\b/.test(text);
-  } catch {
-    return false;
-  }
-}
-
 export function formatKoreanDate(date: Date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
