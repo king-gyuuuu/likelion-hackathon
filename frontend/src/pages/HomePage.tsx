@@ -1,6 +1,7 @@
 // 메인(랜딩) 화면 — 히어로 · 특징 · 검사 과정 · 시작 안내
-// 디자인 원안: Manus 시안(문서감정실). 흰 배경, 강조색 빨강, 오른쪽 문서 위 스캔 라인이 위아래로 계속 움직인다.
-import { Link, NavLink } from 'react-router-dom';
+// 디자인 원안: Manus 시안. 1안 = 흰 배경·빨강, 2안 = 검정 히어로·노랑(원안). 오른쪽 문서 위 스캔 라인이 위아래로 계속 움직인다.
+import { Link } from 'react-router-dom';
+import { SiteHeader } from '../components/SiteHeader';
 import './home.css';
 
 /** 오른쪽 문서 그림 (가상 증명서 모양. 실제 기관·인물 정보 없음) */
@@ -44,24 +45,11 @@ function DocumentArt() {
 export default function HomePage() {
   return (
     <div className="home">
-      <header className="home-header">
-        <Link to="/" className="home-brand" aria-label="위조서류 탐지소 홈">
-          <span className="home-brand-mark" aria-hidden="true"><span /><i /></span>
-          <span className="home-brand-type">
-            <strong>위조서류 탐지소</strong>
-            <small>FORGERY DETECTION</small>
-          </span>
-        </Link>
-        <nav className="home-nav" aria-label="주요 메뉴">
-          <NavLink to="/upload">업로드</NavLink>
-          <NavLink to="/progress">검사진행</NavLink>
-          <NavLink to="/results">결과목록</NavLink>
-        </nav>
-        <Link to="/upload" className="home-header-cta">검사 시작 <span aria-hidden="true">↗</span></Link>
-      </header>
+      <SiteHeader />
 
       <main>
         <section className="home-hero">
+          <div className="home-glow" aria-hidden="true" />
           <div className="home-hero-content">
             <div className="home-eyebrow">
               <span className="home-dot" /> DOCUMENT INTEGRITY LAB <span className="home-eyebrow-line" /> 01 / 03
