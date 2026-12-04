@@ -158,7 +158,11 @@ export class Store {
       status: f.status,
       summary:
         f.status === "completed" && f.result
-          ? { verdict: f.result.verdict, confidence: f.result.confidence }
+          ? {
+              verdict: f.result.verdict,
+              confidence: f.result.confidence,
+              stages: { editing: f.result.stages.editing.verdict, ai: f.result.stages.ai.verdict },
+            }
           : null,
       error: f.status === "failed" ? f.error : null,
     };

@@ -73,11 +73,28 @@ export type EvidenceSource =
 
 export type Severity = "info" | "low" | "medium" | "high";
 
+/**
+ * 파일 한 장을 검사하는 단계
+ * editing: 2차, 포토샵 등 편집 프로그램으로 고친 흔적
+ * ai: 3차, AI로 만들거나 고친 흔적
+ * (1차는 서류끼리 대조하는 교차검증이라 /api/batches 에 있다)
+ */
+export type InspectionStage = "editing" | "ai";
+
 export interface Finding {
   code: string;
   message: string;
   severity: Severity;
   source: EvidenceSource;
+  stage: InspectionStage;
+}
+
+export interface StageResult {
+  verdict: Verdict;
+  confidence: number;
+  /** 항상 1개 이상 */
+  explanations: Finding[];
+  regions: SuspiciousRegion[];
 }
 
 /**
@@ -95,12 +112,15 @@ export interface SuspiciousRegion {
 }
 
 export interface AnalysisResult {
+  /** 2차·3차를 합친 종합 결과. 둘 중 하나라도 위조 의심이면 위조 의심 */
   verdict: Verdict;
   /** 0~100. 표시된 판별 결과에 대한 분석기의 확신 정도 */
   confidence: number;
-  /** 항상 1개 이상 */
+  /** 항상 1개 이상. 2차·3차 근거를 모두 담는다 (각 근거의 stage 로 구분) */
   explanations: Finding[];
   regions: SuspiciousRegion[];
+  /** 단계별 결과. 화면에서 2차·3차를 나눠 보여 줄 때 쓴다 */
+  stages: Record<InspectionStage, StageResult>;
   /** 모의 결과면 true. 화면에 "모의 결과" 표시 필요 */
   isMock: boolean;
   analyzedAt: string;
@@ -121,7 +141,12 @@ export interface FileItem {
   expiresAt: string;
   status: FileStatus;
   /** status 가 completed 일 때만 있다 */
-  summary: { verdict: Verdict; confidence: number } | null;
+  summary: {
+    verdict: Verdict;
+    confidence: number;
+    /** 단계별 판별 (2차 editing, 3차 ai) */
+    stages: Record<InspectionStage, Verdict>;
+  } | null;
   /** status 가 failed 일 때만 있다 */
   error: ApiError | null;
 }
@@ -240,8 +265,12 @@ export interface BatchSummary {
   label: string | null;
   createdAt: string;
   fileCount: number;
-  /** 2차 판별에서 위조 의심이 나온 파일 수 */
+  /** 2차·3차 종합에서 위조 의심이 나온 파일 수 */
   suspectedCount: number;
+  /** 2차(편집 프로그램)에서 위조 의심인 파일 수 */
+  editingSuspectedCount: number;
+  /** 3차(AI 생성·수정)에서 위조 의심인 파일 수 */
+  aiSuspectedCount: number;
   crossCheckStatus: CrossCheckResult["status"];
   mismatchCount: number;
   reviewCount: number;

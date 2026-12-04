@@ -1,11 +1,10 @@
 import JSZip from "jszip";
-import type { Finding } from "../../../shared/api-types.js";
-import { formatDate, type AnalyzerOutput } from "./types.js";
+import { formatDate, type AnalyzerOutput, type RawFinding } from "./types.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export async function analyzeDocx(buf: Buffer): Promise<AnalyzerOutput> {
-  const findings: Finding[] = [
+  const findings: RawFinding[] = [
     {
       code: "DOCX_EDITABLE_FORMAT",
       severity: "info",

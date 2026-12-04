@@ -8,10 +8,13 @@
 
 ## 흐름 한눈에
 
-검사는 두 단계예요. 지원자 한 명의 서류를 **묶음(batch)** 으로 올리면 두 단계가 동시에 돌아요.
+검사는 세 단계예요. 지원자 한 명의 서류를 **묶음(batch)** 으로 올리면 모두 동시에 돌아요.
 
-- **1차 교차검증:** AI(Gemini)가 서류에서 이름·날짜·성적을 읽고, 코드가 서류끼리 맞춰 봐요. 이력서 졸업일과 졸업증명서 졸업일 비교, 평점 재계산 같은 것들이에요. → `GET /api/batches/:batchId`
-- **2차 위조 판별:** 파일 한 장씩 편집 흔적을 찾아요. → `GET /api/files/:fileId`
+| 단계 | 내용 | 결과 위치 |
+|---|---|---|
+| **1차 교차검증** | AI(Gemini)가 서류에서 이름·날짜·성적을 읽고, 코드가 서류끼리 맞춰 봐요. 이력서 졸업일 vs 졸업증명서, 평점 재계산 등 | `GET /api/batches/:batchId` → `crossCheck` |
+| **2차 편집 흔적** | 파일 한 장씩 포토샵 등 편집 프로그램으로 고친 흔적을 찾아요 | `GET /api/files/:fileId` → `result.stages.editing` |
+| **3차 AI 흔적** | 파일 한 장씩 AI로 만들거나 고친 흔적을 찾아요 | `GET /api/files/:fileId` → `result.stages.ai` |
 
 ```
 POST /api/sessions                → sessionToken 받기 (로그인 대신)
@@ -170,7 +173,7 @@ const res = await fetch(`${API}/api/files`, {
 | `match` | 🟢 일치 | |
 | `skipped` | 회색 · 확인 못함 | 비교할 서류가 부족해요. 접어 두거나 아래에 작게 보여 주세요 |
 
-**어느 것도 "위조"가 아니에요.** 화면에서 "위조"라는 말은 2차 판별에만 쓰세요.
+**어느 것도 "위조"가 아니에요.** 화면에서 "위조"라는 말은 2차·3차 판별에만 쓰세요.
 
 `method`로 근거 태그를 붙여 주세요: `comparison` → "서류 대조", `calculation` → "계산". `documents[].fields`는 **AI가 읽은 값**이라, 화면에 "AI가 읽은 값 · 원본과 확인 필요"로 보여 주면 심사표 AI 활용 항목에 좋아요.
 
@@ -226,14 +229,19 @@ const res = await fetch(`${API}/api/files`, {
     "verdict": "suspected",
     "confidence": 95,
     "explanations": [
-      { "code": "PDF_IMAGE_EDITOR", "severity": "high", "source": "metadata", "message": "이미지 편집 프로그램(Adobe Photoshop 25.0)으로 만든 PDF예요. ..." },
-      { "code": "PDF_MODIFIED_LATER", "severity": "medium", "source": "metadata", "message": "처음 만든 날(2026.02.20 09:00)보다 283일 뒤(...)에 다시 수정됐어요." },
-      { "code": "PDF_FONT_MIXED_IN_LINE", "severity": "medium", "source": "font", "message": "1쪽의 \"4.30\" 부분만 같은 줄의 다른 글자와 글꼴이 달라요. ..." },
-      { "code": "VERIFY_WITH_ISSUER", "severity": "info", "source": "metadata", "message": "서류에 발급번호(문서확인번호)가 있으면 ..." }
+      { "code": "PDF_IMAGE_EDITOR", "stage": "editing", "severity": "high", "source": "metadata", "message": "이미지 편집 프로그램(Adobe Photoshop 25.0)으로 만든 PDF예요. ..." },
+      { "code": "PDF_MODIFIED_LATER", "stage": "editing", "severity": "medium", "source": "metadata", "message": "처음 만든 날(2026.02.20 09:00)보다 283일 뒤(...)에 다시 수정됐어요." },
+      { "code": "PDF_FONT_MIXED_IN_LINE", "stage": "editing", "severity": "medium", "source": "font", "message": "1쪽의 \"4.30\" 부분만 같은 줄의 다른 글자와 글꼴이 달라요. ..." },
+      { "code": "NO_AI_TRACE", "stage": "ai", "severity": "info", "source": "metadata", "message": "AI로 만들었다는 표시를 찾지 못했어요. ..." },
+      { "code": "VERIFY_WITH_ISSUER", "stage": "editing", "severity": "info", "source": "metadata", "message": "서류에 발급번호(문서확인번호)가 있으면 ..." }
     ],
     "regions": [
       { "page": 1, "x": 0.3405, "y": 0.2476, "width": 0.0404, "height": 0.0191, "reason": "이 부분만 글꼴(Times-Roman)이 같은 줄의 다른 글자(Helvetica)와 달라요." }
     ],
+    "stages": {
+      "editing": { "verdict": "suspected", "confidence": 95, "explanations": [ /* stage: editing 근거만 */ ], "regions": [ /* 의심 영역 */ ] },
+      "ai":      { "verdict": "low_risk",  "confidence": 90, "explanations": [ /* stage: ai 근거만 */ ],      "regions": [] }
+    },
     "isMock": false,
     "analyzedAt": "2026-12-04T04:30:51.448Z",
     "notice": "이 결과는 법적 진위 판정이 아니며 추가 확인이 필요할 수 있어요. 채용 결정은 담당자가 직접 판단해 주세요."
@@ -243,12 +251,31 @@ const res = await fetch(`${API}/api/files`, {
 
 `result`는 `status`가 `completed`일 때만 있고 나머지는 `null`이에요.
 
-- `verdict`: `"suspected"` → **위조 의심**, `"low_risk"` → **위조 가능성 낮음**
+- `verdict`: `"suspected"` → **위조 의심**, `"low_risk"` → **위조 가능성 낮음**. 2차·3차 **종합**이라, 둘 중 하나라도 위조 의심이면 위조 의심이에요.
 - `confidence`: 0~100. 표시된 판별에 대한 확신
-- `explanations`: 항상 1개 이상, 중요한 순서. `severity`로 색을 나누고 `source`로 근거 태그를 붙여 주세요.
-  - `source`: `metadata`(생성·수정 기록) · `structure`(파일 내부 구조) · `font`(글꼴) · `exif`(사진 정보) · `ela`(압축 흔적, **보조 지표**)
+- `stages.editing` / `stages.ai`: **2차·3차 단계별 결과.** 화면에서 단계를 나눠 보여 줄 때 쓰세요. 기존 `verdict`·`explanations`·`regions`는 그대로 있어서, 단계 구분 없이 써도 동작해요.
+- `explanations`: 항상 1개 이상, 중요한 순서. `stage`로 2차(`editing`)·3차(`ai`)를 구분하고, `severity`로 색을 나누고 `source`로 근거 태그를 붙여 주세요.
+  - `source`: `metadata`(생성·수정 기록) · `structure`(파일 내부 구조) · `font`(글꼴) · `exif`(사진 정보) · `ela`(픽셀 분석: 압축 흔적, 복제 영역, 순수 검정 글자)
 - `notice`: 결과 화면에 항상 보여 주세요 (REQ-003 수용 기준 4)
 - `isMock`: 지금은 항상 `false` (실제 분석)
+- 목록(`FileItem.summary`)에도 `stages: { editing, ai }`로 단계별 판별이 들어 있어요. 묶음 요약에는 `editingSuspectedCount`, `aiSuspectedCount`가 있어요.
+
+2차·3차 근거 코드
+
+| 단계 | code | 내용 |
+|---|---|---|
+| 2차 | `PDF_IMAGE_EDITOR`, `PDF_EDITOR_TOOL`, `IMG_EDITOR` | 편집 프로그램(Photoshop, PDF 편집기 등) 기록. 이미지는 XMP 편집 이력까지 봐요 |
+| 2차 | `PDF_MODIFIED_LATER`, `PDF_MODIFIED`, `PDF_DATE_INCONSISTENT`, `IMG_MODIFIED_AFTER_CAPTURE` | 생성일과 수정일이 다름 |
+| 2차 | `PDF_INCREMENTAL_UPDATE` | 저장 뒤 덧붙여 수정한 이력 |
+| 2차 | `PDF_FONT_MIXED_IN_LINE` | 같은 줄에서 일부만 다른 글꼴 (영역 표시) |
+| 2차 | `PDF_TEXT_OVERLAP` | 같은 자리에 서로 다른 글자가 겹침. 원래 글자를 가리고 덮어쓴 흔적 (영역 표시) |
+| 2차 | `IMG_THUMBNAIL_MISMATCH` | 사진 속 미리보기(썸네일)가 본 이미지와 다름 |
+| 2차 | `IMG_ELA_ANOMALY` | JPEG 압축 흔적이 주변과 다른 영역 (보조 지표, 영역 표시). PNG는 `IMG_ELA_SKIPPED` |
+| 2차 | `IMG_COPY_MOVE` | 같은 이미지 안에 똑같은 덩어리 두 개 (직인·숫자 복제, 영역 2개 표시) |
+| 2차 | `IMG_PURE_BLACK_TEXT` | 스캔본인데 일부 글자만 노이즈 없는 완전한 검정 (영역 표시) |
+| 2차 | `DOCX_TRACKED_CHANGES`, `DOCX_DIFFERENT_EDITOR` 등 | Word 변경 추적, 작성자 ≠ 수정자 |
+| 2차 참고 | `IMG_NO_METADATA`, `IMG_DEVICE_INFO`, `PDF_SIGNED` | 메타데이터 없음(메신저 전송 등), 카메라·스캐너 정보, 전자서명. 위조 근거 아님 |
+| 3차 | `PDF_AI_TOOL`, `IMG_AI_TOOL`, `IMG_AI_MARK` | AI 도구 기록, AI 생성 표시(C2PA, SynthID 등) |
 
 ### 의심 영역 그리기 (FEAT-005)
 
