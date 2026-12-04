@@ -385,6 +385,8 @@ function BatchCard({ batch: b }: { batch: BatchSummary }) {
         <div><b>{on ? b.reviewCount : '–'}</b><span>확인 필요</span></div>
       </div>
       <p className="batch-note">
+        위조 의심 중 2차 {b.editingSuspectedCount} · 3차 {b.aiSuspectedCount}
+        {' · '}
         {b.crossCheckStatus === 'waiting' ? 'AI가 서류를 읽는 중…' : on ? '교차검증 완료' : '교차검증 꺼짐 (서버에 AI 키 필요)'}
       </p>
     </Link>

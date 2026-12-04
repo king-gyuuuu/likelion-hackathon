@@ -63,7 +63,9 @@ export default function BatchDetailPage() {
                 <span className="file-glyph lg"><UserIcon size={22} /></span>
                 <div>
                   <h2>{batch.label ?? '지원자 묶음'}</h2>
-                  <p className="muted">서류 {batch.fileCount}개 · 2차·3차 위조 의심 {batch.suspectedCount}개</p>
+                  <p className="muted">
+                    서류 {batch.fileCount}개 · 2차 편집 흔적 의심 {batch.editingSuspectedCount}개 · 3차 AI 표시 의심 {batch.aiSuspectedCount}개
+                  </p>
                 </div>
               </div>
               {done ? (
