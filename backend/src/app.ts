@@ -8,6 +8,8 @@ import {
   SESSION_HEADER,
   UPLOAD_LIMITS,
   type ApiError,
+  type BatchDetailResponse,
+  type BatchListResponse,
   type ErrorResponse,
   type FileDetailResponse,
   type FileListResponse,
@@ -96,6 +98,15 @@ export function createApp({ service, uploadDir }: AppOptions) {
     }
 
     const token = req.session!.token;
+    // 같은 지원자의 서류를 나눠 올릴 땐 batchId 를 같이 보낸다. 없으면 새 묶음
+    const requestedBatchId = typeof req.body?.batchId === "string" ? req.body.batchId.trim() : "";
+    const label = typeof req.body?.label === "string" && req.body.label.trim() ? req.body.label.trim().slice(0, 100) : null;
+    let batch = requestedBatchId ? store.getBatch(token, requestedBatchId) : null;
+    if (requestedBatchId && !batch) {
+      sendError(res, 404, { code: "NOT_FOUND", message: "지원자 묶음을 찾을 수 없어요. 새 묶음으로 다시 올려 주세요." });
+      return;
+    }
+
     const accepted: StoredFile[] = [];
     const rejected: RejectedFile[] = [];
     const seen = new Set<string>();
@@ -131,8 +142,10 @@ export function createApp({ service, uploadDir }: AppOptions) {
       }
 
       seen.add(sha256);
+      batch ??= store.createBatch(token, label);
       const stored: StoredFile = {
         fileId,
+        batchId: batch.batchId,
         sessionToken: token,
         originalName,
         kind: validation.type.kind,
@@ -145,17 +158,41 @@ export function createApp({ service, uploadDir }: AppOptions) {
         result: null,
         error: null,
         abort: null,
+        extraction: { status: "pending", fields: null, error: null, abort: null },
       };
       store.addFile(stored);
       accepted.push(stored);
     }
 
     res.status(accepted.length > 0 ? 201 : 422).json({
+      batchId: batch?.batchId ?? null,
       files: accepted.map((f) => store.toFileItem(f)),
       rejected,
     } satisfies UploadResponse);
 
-    for (const f of accepted) setImmediate(() => service.startAnalysis(f));
+    for (const f of accepted) setImmediate(() => service.startProcessing(f));
+  });
+
+  /** 지원자 묶음 목록 */
+  app.get("/api/batches", requireSession, (req: SessionRequest, res) => {
+    res.json({
+      batches: store.listBatches(req.session!.token).map((b) => service.batchSummary(b)),
+    } satisfies BatchListResponse);
+  });
+
+  /** 묶음 상세: 파일별 2차 판별 상태 + 1차 교차검증 결과 */
+  app.get("/api/batches/:batchId", requireSession, (req: SessionRequest, res) => {
+    const batch = store.getBatch(req.session!.token, String(req.params.batchId));
+    if (!batch) {
+      sendError(res, 404, NOT_FOUND);
+      return;
+    }
+    const crossCheck = service.crossCheck(batch);
+    res.json({
+      batch: service.batchSummary(batch, crossCheck),
+      files: store.filesInBatch(batch.batchId).map((f) => store.toFileItem(f)),
+      crossCheck,
+    } satisfies BatchDetailResponse);
   });
 
   /** 파일별 상태 목록 (업로드 순). 검사 중에는 이걸 1~2초마다 다시 부른다 */
@@ -203,15 +240,14 @@ export function createApp({ service, uploadDir }: AppOptions) {
     });
   });
 
-  /** 실패한 파일만 다시 검사 (FEAT-002·003) */
+  /** 실패한 단계(위조 분석·서류 읽기)만 다시 돌린다 (FEAT-002·003) */
   app.post("/api/files/:fileId/reanalyze", requireSession, (req: SessionRequest, res) => {
     const file = loadFile(req, res);
     if (!file) return;
-    if (file.status !== "failed") {
+    if (!service.retryFailed(file)) {
       sendError(res, 409, { code: "NOT_RETRYABLE", message: "검사에 실패한 파일만 다시 검사할 수 있어요." });
       return;
     }
-    service.startAnalysis(file);
     res.status(202).json({ file: store.toFileItem(file), result: null } satisfies FileDetailResponse);
   });
 

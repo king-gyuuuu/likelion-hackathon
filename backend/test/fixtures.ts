@@ -1,8 +1,25 @@
 import JSZip from "jszip";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import sharp from "sharp";
+import type { ExtractedFields } from "../../shared/api-types.js";
 
 const CREATED = new Date("2026-02-20T09:00:00+09:00");
+
+/** AI가 읽어 냈다고 가정한 서류 값 (기본값: 김민수) */
+export function fields(partial: Partial<ExtractedFields> & Pick<ExtractedFields, "docType">): ExtractedFields {
+  return {
+    name: "김민수",
+    birthDate: "2002-03-15",
+    documentNumber: null,
+    issueDate: null,
+    education: [],
+    careers: [],
+    licenses: [],
+    languageTests: [],
+    transcript: null,
+    ...partial,
+  };
+}
 
 /** 가상의 "멋사대학교" 성적증명서. forged=true 면 평점 숫자만 다른 글꼴로 고치고 편집 프로그램 기록을 남긴다 */
 export async function transcriptPdf({ forged }: { forged: boolean }): Promise<Buffer> {

@@ -49,6 +49,8 @@ export type ErrorCode =
   | "ANALYSIS_FAILED"
   | "ANALYSIS_TIMEOUT"
   | "DELETE_FAILED"
+  | "EXTRACTION_FAILED"
+  | "EXTRACTION_TIMEOUT"
   | "INTERNAL";
 
 export interface ApiError {
@@ -108,6 +110,8 @@ export interface AnalysisResult {
 
 export interface FileItem {
   fileId: string;
+  /** 같은 지원자 서류 묶음. 교차검증은 묶음 단위로 한다 */
+  batchId: string;
   originalName: string;
   kind: FileKind;
   mimeType: string;
@@ -135,8 +139,124 @@ export interface SessionResponse {
 
 /** POST /api/files */
 export interface UploadResponse {
+  /** 이번에 올린 파일이 들어간 묶음. 모두 거부되고 새 묶음이었으면 null */
+  batchId: string | null;
   files: FileItem[];
   rejected: RejectedFile[];
+}
+
+/* ───────────── 교차검증 (1차) ───────────── */
+
+export type DocType =
+  | "resume" // 이력서
+  | "graduation" // 졸업증명서
+  | "transcript" // 성적증명서
+  | "career" // 경력증명서
+  | "license" // 자격증
+  | "language" // 어학성적
+  | "other";
+
+/** 날짜는 "YYYY-MM-DD" 또는 일을 모르면 "YYYY-MM" */
+export type DateText = string | null;
+
+/** AI가 서류에서 읽어 낸 값. 서류에 적힌 그대로이며, 사람이 원본과 대조해야 한다 */
+export interface ExtractedFields {
+  docType: DocType;
+  name: string | null;
+  birthDate: DateText;
+  documentNumber: string | null;
+  issueDate: DateText;
+  education: {
+    school: string | null;
+    major: string | null;
+    admissionDate: DateText;
+    graduationDate: DateText;
+    status: string | null;
+  }[];
+  careers: {
+    company: string | null;
+    startDate: DateText;
+    endDate: DateText;
+    employmentType: "full_time" | "part_time" | "intern" | "contract" | "unknown";
+  }[];
+  licenses: { name: string | null; acquiredDate: DateText; number: string | null }[];
+  languageTests: { testName: string | null; score: string | null; testDate: DateText }[];
+  transcript: {
+    gpa: number | null;
+    gpaScale: number | null;
+    totalCredits: number | null;
+    courses: {
+      year: number | null;
+      term: string | null;
+      name: string;
+      credits: number | null;
+      grade: string | null;
+    }[];
+  } | null;
+}
+
+export type ExtractionStatus = "unavailable" | "pending" | "running" | "completed" | "failed";
+
+export interface ExtractedDocument {
+  fileId: string;
+  originalName: string;
+  status: ExtractionStatus;
+  fields: ExtractedFields | null;
+  error: ApiError | null;
+}
+
+/**
+ * match: 서류끼리 일치
+ * mismatch: 서류끼리 값이 다름 → 지원자에게 소명 요청
+ * review: 모순은 아니지만 사람이 확인할 것 (예: 재학 중 정규직 근무)
+ * skipped: 비교할 서류가 부족해 확인하지 못함
+ * 어느 경우도 "위조"라고 판정하지 않는다.
+ */
+export type CheckOutcome = "match" | "mismatch" | "review" | "skipped";
+
+export interface CrossCheckItem {
+  code: string;
+  title: string;
+  outcome: CheckOutcome;
+  message: string;
+  /** 비교에 쓴 값. 화면에서 표로 보여 준다 */
+  evidence: { fileId: string; originalName: string; label: string; value: string }[];
+  /** comparison: 서류끼리 대조, calculation: 코드로 다시 계산 */
+  method: "comparison" | "calculation";
+}
+
+export interface CrossCheckResult {
+  /** unavailable: 서류 읽기 기능 꺼짐(API 키 없음), waiting: 아직 읽는 중, completed: 완료 */
+  status: "unavailable" | "waiting" | "completed";
+  message: string | null;
+  documents: ExtractedDocument[];
+  checks: CrossCheckItem[];
+  summary: Record<CheckOutcome, number>;
+  notice: string;
+}
+
+export interface BatchSummary {
+  batchId: string;
+  label: string | null;
+  createdAt: string;
+  fileCount: number;
+  /** 2차 판별에서 위조 의심이 나온 파일 수 */
+  suspectedCount: number;
+  crossCheckStatus: CrossCheckResult["status"];
+  mismatchCount: number;
+  reviewCount: number;
+}
+
+/** GET /api/batches */
+export interface BatchListResponse {
+  batches: BatchSummary[];
+}
+
+/** GET /api/batches/:batchId */
+export interface BatchDetailResponse {
+  batch: BatchSummary;
+  files: FileItem[];
+  crossCheck: CrossCheckResult;
 }
 
 /** GET /api/files */

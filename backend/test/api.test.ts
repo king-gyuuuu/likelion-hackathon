@@ -21,7 +21,11 @@ let service: FileService;
 
 beforeAll(async () => {
   uploadDir = await mkdtemp(path.join(tmpdir(), "forgery-test-"));
-  service = new FileService(new Store(UPLOAD_LIMITS.retentionMs), { analysisTimeoutMs: 60_000 });
+  service = new FileService(new Store(UPLOAD_LIMITS.retentionMs), {
+    analysisTimeoutMs: 60_000,
+    extractionTimeoutMs: 60_000,
+    extractor: null,
+  });
   app = createApp({ service, uploadDir });
 });
 

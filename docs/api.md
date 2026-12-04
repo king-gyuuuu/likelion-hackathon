@@ -8,14 +8,24 @@
 
 ## 흐름 한눈에
 
+검사는 두 단계예요. 지원자 한 명의 서류를 **묶음(batch)** 으로 올리면 두 단계가 동시에 돌아요.
+
+- **1차 교차검증:** AI(Claude)가 서류에서 이름·날짜·성적을 읽고, 코드가 서류끼리 맞춰 봐요. 이력서 졸업일과 졸업증명서 졸업일 비교, 평점 재계산 같은 것들이에요. → `GET /api/batches/:batchId`
+- **2차 위조 판별:** 파일 한 장씩 편집 흔적을 찾아요. → `GET /api/files/:fileId`
+
 ```
 POST /api/sessions                → sessionToken 받기 (로그인 대신)
-POST /api/files (최대 5개)         → 파일별 fileId, status: "queued"
+POST /api/files (최대 5개)         → batchId, 파일별 fileId, status: "queued"
+POST /api/files + batchId         → 같은 지원자 묶음에 서류 추가
+GET  /api/batches/:batchId (폴링)  → 1차 교차검증 결과 + 파일별 2차 상태
+GET  /api/batches                 → 지원자 묶음 목록 (불일치·위조 의심 개수)
 GET  /api/files  (1~2초마다)       → 파일별 status: queued → analyzing → completed | failed
-GET  /api/files/:fileId           → 결과 상세 (판별, 신뢰도, 설명, 의심 영역)
+GET  /api/files/:fileId           → 2차 판별 상세 (판별, 신뢰도, 설명, 의심 영역)
 GET  /api/files/:fileId/content   → 미리보기용 원본
 DELETE /api/files/:fileId         → 원본·결과 즉시 삭제
 ```
+
+서버에 `ANTHROPIC_API_KEY`가 없으면 1차 교차검증만 꺼지고 `crossCheck.status`가 `"unavailable"`로 와요. 2차 판별은 그대로 동작해요.
 
 ## 세션
 
@@ -40,9 +50,17 @@ DELETE /api/files/:fileId         → 원본·결과 즉시 삭제
 
 `multipart/form-data`, 필드 이름은 **`files`** (여러 개면 같은 이름으로 여러 번).
 
+| form-data 필드 | 필수 | 설명 |
+|---|---|---|
+| `files` | O | 파일 (여러 개면 같은 이름으로 여러 번) |
+| `batchId` | | 이미 있는 지원자 묶음에 추가할 때. 없으면 새 묶음을 만들어요 |
+| `label` | | 새 묶음 이름 (예: "지원자 김민수"). 최대 100자 |
+
 ```ts
 const form = new FormData();
 for (const f of selectedFiles) form.append("files", f);
+form.append("label", "지원자 김민수");          // 새 묶음일 때
+// form.append("batchId", batchId);            // 기존 묶음에 추가할 때
 const res = await fetch(`${API}/api/files`, {
   method: "POST",
   headers: { "X-Session-Token": token }, // Content-Type 은 넣지 마세요 (브라우저가 자동으로)
@@ -66,9 +84,11 @@ const res = await fetch(`${API}/api/files`, {
 ```json
 // 201
 {
+  "batchId": "9b1f0c4e-2a7d-4c55-9a51-0d3c5f7e8a21",
   "files": [
     {
       "fileId": "44cbace3-ffda-4432-9561-11e300c60c65",
+      "batchId": "9b1f0c4e-2a7d-4c55-9a51-0d3c5f7e8a21",
       "originalName": "성적증명서.pdf",
       "kind": "pdf",
       "mimeType": "application/pdf",
@@ -86,7 +106,97 @@ const res = await fetch(`${API}/api/files`, {
 }
 ```
 
-네트워크 오류로 업로드 자체가 실패하면 (fetch 예외) 그 파일만 실패로 표시하고 같은 요청을 다시 보내면 돼요 (FEAT-002).
+네트워크 오류로 업로드 자체가 실패하면 (fetch 예외) 그 파일만 실패로 표시하고 같은 요청을 다시 보내면 돼요 (FEAT-002). 다시 보낼 때 `batchId`를 같이 보내야 같은 묶음에 들어가요. 없는 묶음이나 남의 묶음 `batchId`면 `404 NOT_FOUND`.
+
+## 1차 교차검증 (지원자 묶음)
+
+### `GET /api/batches/:batchId`
+
+`crossCheck.status`가 `"waiting"`이면 1~2초마다 다시 불러요. `"completed"`나 `"unavailable"`이 되면 멈추세요.
+
+```json
+{
+  "batch": {
+    "batchId": "9b1f...",
+    "label": "지원자 김민수",
+    "createdAt": "2026-12-04T04:40:00.000Z",
+    "fileCount": 2,
+    "suspectedCount": 1,
+    "crossCheckStatus": "completed",
+    "mismatchCount": 2,
+    "reviewCount": 0
+  },
+  "files": [ /* FileItem[]: 2차 판별 상태 */ ],
+  "crossCheck": {
+    "status": "completed",
+    "message": null,
+    "documents": [
+      {
+        "fileId": "...", "originalName": "성적증명서.pdf", "status": "completed", "error": null,
+        "fields": { "docType": "transcript", "name": "김민수", "education": [ ... ], "transcript": { "gpa": 4.3, "courses": [ ... ] }, ... }
+      }
+    ],
+    "checks": [
+      {
+        "code": "GRADUATION_DATE",
+        "title": "이력서 졸업일과 증명서 졸업일",
+        "outcome": "mismatch",
+        "method": "comparison",
+        "message": "이력서에는 2026-02 졸업, 성적증명서에는 2026-08 졸업으로 적혀 있어요. 단순 오기재인지 지원자에게 확인해 주세요.",
+        "evidence": [
+          { "fileId": "...", "originalName": "성적증명서.pdf", "label": "성적증명서 졸업일", "value": "멋사대학교 2026-08" },
+          { "fileId": "...", "originalName": "이력서.pdf", "label": "이력서 졸업일", "value": "멋사대학교 2026-02" }
+        ]
+      },
+      {
+        "code": "GPA_RECALC",
+        "title": "성적증명서 평점 다시 계산",
+        "outcome": "mismatch",
+        "method": "calculation",
+        "message": "표기된 평점은 4.30인데, 과목 2개의 성적으로 다시 계산하면 3.75예요. ...",
+        "evidence": [ ... ]
+      }
+    ],
+    "summary": { "match": 3, "mismatch": 2, "review": 0, "skipped": 4 },
+    "notice": "AI가 서류에서 읽은 값을 코드로 맞춰 본 결과예요. 불일치는 위조 판정이 아니라 ..."
+  }
+}
+```
+
+| `outcome` | 화면 표시 예 | 뜻 |
+|---|---|---|
+| `mismatch` | 🟡 불일치 · 소명 요청 | 서류끼리 값이 달라요 |
+| `review` | 🟠 확인 필요 | 모순은 아니지만 사람이 봐야 해요 (재학 중 정규직 근무, 어학 유효기간 지남) |
+| `match` | 🟢 일치 | |
+| `skipped` | 회색 · 확인 못함 | 비교할 서류가 부족해요. 접어 두거나 아래에 작게 보여 주세요 |
+
+**어느 것도 "위조"가 아니에요.** 화면에서 "위조"라는 말은 2차 판별에만 쓰세요.
+
+`method`로 근거 태그를 붙여 주세요: `comparison` → "서류 대조", `calculation` → "계산". `documents[].fields`는 **AI가 읽은 값**이라, 화면에 "AI가 읽은 값 · 원본과 확인 필요"로 보여 주면 심사표 AI 활용 항목에 좋아요.
+
+검사 항목 (`code`)
+
+| code | 내용 |
+|---|---|
+| `NAME_MATCH`, `BIRTH_DATE_MATCH` | 서류마다 이름·생년월일이 같은지 |
+| `GRADUATION_DATE`, `GRADUATION_SCHOOL_MISSING` | 이력서 졸업일 vs 졸업·성적증명서 |
+| `CAREER_PERIOD`, `CAREER_COMPANY_MISSING` | 이력서 경력 vs 경력증명서 입사·퇴사일 |
+| `STUDY_WORK_OVERLAP` | 재학 기간과 정규직 근무가 겹치는지 (review) |
+| `LICENSE_DATE`, `LICENSE_MISSING` | 이력서 자격증 취득일 vs 자격증 사본 |
+| `LANGUAGE_SCORE`, `LANGUAGE_VALIDITY` | 어학 점수 일치, 응시 2년 지남 (review) |
+| `GPA_RECALC` | 과목별 성적으로 평점을 다시 계산해 표기 평점과 비교 |
+| `CREDITS_SUM` | 과목 학점 합계 vs 표기 총 학점 (review) |
+| `TERM_AFTER_GRADUATION` | 졸업일 뒤 학기 성적이 있는지 |
+
+`documents[].status`가 `failed`면 그 서류는 비교에서 빠지고 `crossCheck.message`에 이유가 나와요. `POST /api/files/:fileId/reanalyze`로 다시 읽을 수 있어요.
+
+### `GET /api/batches`
+
+```json
+{ "batches": [ /* batch 요약 (위 batch 와 같은 모양) */ ] }
+```
+
+지원자 목록 화면에 `label`, `mismatchCount`(1차), `suspectedCount`(2차)를 같이 보여 주면 돼요.
 
 ## 상태·목록
 
@@ -173,7 +283,7 @@ const url = URL.createObjectURL(await res.blob());
 
 ### `POST /api/files/:fileId/reanalyze`
 
-`failed` 파일만 다시 검사해요. `202 { file, result: null }` 뒤로 목록 폴링을 다시 시작하세요. 실패 상태가 아니면 `409 NOT_RETRYABLE`.
+실패한 단계만 다시 돌려요: 2차 판별이 `failed`면 판별을, 1차용 서류 읽기가 `failed`면 읽기를 다시 해요. `202 { file, result: null }` 뒤로 폴링을 다시 시작하세요. 다시 돌릴 게 없으면 `409 NOT_RETRYABLE`.
 
 ### `DELETE /api/files/:fileId`
 
@@ -197,6 +307,7 @@ const url = URL.createObjectURL(await res.blob());
 | `NOT_RETRYABLE` | 실패하지 않은 파일 재검사 (409) |
 | `ANALYSIS_FAILED`, `ANALYSIS_TIMEOUT` | 분석 실패·60초 초과 (파일 `error` 또는 422) |
 | `DELETE_FAILED` | 삭제 실패 (500) |
+| `EXTRACTION_FAILED`, `EXTRACTION_TIMEOUT` | AI 서류 읽기 실패·시간 초과 (`crossCheck.documents[].error`) |
 | `INTERNAL` | 그 밖의 서버 오류 (500) |
 
 서버가 꺼져 있으면 fetch 자체가 예외를 던져요. 이때는 "서버에 연결하지 못했습니다" 화면을 띄우세요 (FEAT-008).

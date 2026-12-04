@@ -1,7 +1,9 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type {
   AnalysisResult,
   ApiError,
+  ExtractedFields,
+  ExtractionStatus,
   FileItem,
   FileKind,
   FileStatus,
@@ -9,6 +11,7 @@ import type {
 
 export interface StoredFile {
   fileId: string;
+  batchId: string;
   sessionToken: string;
   originalName: string;
   kind: FileKind;
@@ -18,11 +21,18 @@ export interface StoredFile {
   uploadedAt: Date;
   /** 디스크에 저장된 원본 경로 */
   path: string;
+  /** 2차 위조 판별 상태 */
   status: FileStatus;
   result: AnalysisResult | null;
   error: ApiError | null;
-  /** 검사 중이면 중단용 컨트롤러 */
   abort: AbortController | null;
+  /** 1차 교차검증용 AI 서류 읽기 상태 */
+  extraction: {
+    status: ExtractionStatus;
+    fields: ExtractedFields | null;
+    error: ApiError | null;
+    abort: AbortController | null;
+  };
 }
 
 export interface Session {
@@ -31,12 +41,21 @@ export interface Session {
   expiresAt: Date;
 }
 
+/** 지원자 한 명의 서류 묶음 */
+export interface Batch {
+  batchId: string;
+  sessionToken: string;
+  label: string | null;
+  createdAt: Date;
+}
+
 /**
  * 해커톤용 메모리 저장소. 서버를 재시작하면 세션과 결과가 사라진다.
  * (원본 파일도 서버 시작 시 지운다. server.ts 참고)
  */
 export class Store {
   private sessions = new Map<string, Session>();
+  private batches = new Map<string, Batch>();
   private files = new Map<string, StoredFile>();
 
   constructor(private readonly retentionMs: number) {}
@@ -56,6 +75,26 @@ export class Store {
     const session = this.sessions.get(token);
     if (!session || session.expiresAt <= now) return null;
     return session;
+  }
+
+  createBatch(sessionToken: string, label: string | null, now = new Date()): Batch {
+    const batch: Batch = { batchId: randomUUID(), sessionToken, label, createdAt: now };
+    this.batches.set(batch.batchId, batch);
+    return batch;
+  }
+
+  /** 다른 세션의 묶음은 없는 것처럼 null */
+  getBatch(sessionToken: string, batchId: string): Batch | null {
+    const batch = this.batches.get(batchId);
+    return batch && batch.sessionToken === sessionToken ? batch : null;
+  }
+
+  listBatches(sessionToken: string): Batch[] {
+    return [...this.batches.values()].filter((b) => b.sessionToken === sessionToken);
+  }
+
+  filesInBatch(batchId: string): StoredFile[] {
+    return [...this.files.values()].filter((f) => f.batchId === batchId);
   }
 
   addFile(file: StoredFile): void {
@@ -95,15 +134,21 @@ export class Store {
     );
   }
 
-  pruneSessions(now = new Date()): void {
+  /** 만료된 세션과, 파일이 하나도 남지 않은 오래된 묶음을 지운다 */
+  prune(now = new Date()): void {
     for (const [token, s] of this.sessions) {
       if (s.expiresAt <= now) this.sessions.delete(token);
+    }
+    for (const [id, b] of this.batches) {
+      const old = b.createdAt.getTime() + this.retentionMs <= now.getTime();
+      if (old && this.filesInBatch(id).length === 0) this.batches.delete(id);
     }
   }
 
   toFileItem(f: StoredFile): FileItem {
     return {
       fileId: f.fileId,
+      batchId: f.batchId,
       originalName: f.originalName,
       kind: f.kind,
       mimeType: f.mimeType,
