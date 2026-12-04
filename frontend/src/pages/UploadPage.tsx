@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Upload, RotateCw, Trash2 } from 'lucide-react';
 import { InspectionFileItem } from '../types/inspection';
+import { ACCEPT_ATTR } from '../services/api';
 
 interface UploadPageProps {
   variant: 'default' | 'input-error' | 'upload-failure';
@@ -41,13 +42,14 @@ export const UploadPage: React.FC<UploadPageProps> = ({
   };
 
   const hasFailedFiles = files.some((f) => f.status === '실패');
-  const hasReadyFiles = files.some((f) => f.status === '완료' || f.status === '대기');
+  // 서버에 접수된 파일이 하나라도 있으면 검사 진행 화면으로 갈 수 있다 (검사는 업로드 즉시 시작됨).
+  const hasReadyFiles = files.some((f) => f.uploaded);
   const pageCopy = {
     default: {
       title: '검사할 파일 올리기',
       subtitle: '이미지·문서·PDF를 올리면 위조 가능성과 근거, 신뢰도를 확인할 수 있습니다.',
       dropzoneTitle: '파일을 여기로 끌어놓거나 선택하세요',
-      dropzoneMeta: '이미지·문서·PDF 형식 지원 · 한 번에 최대 5개 · 파일당 20MB 이하',
+      dropzoneMeta: 'PDF·JPG·PNG·WEBP·Word(.docx) · 한 번에 최대 5개 · 파일당 20MB 이하',
       sectionTitle: '업로드한 파일',
     },
     'input-error': {
@@ -108,7 +110,7 @@ export const UploadPage: React.FC<UploadPageProps> = ({
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp,.doc,.docx,.hwp,.hwpx,.txt"
+          accept={ACCEPT_ATTR}
           style={{ display: 'none' }}
           onChange={(e) => {
             if (e.target.files && e.target.files.length > 0) {
@@ -120,7 +122,7 @@ export const UploadPage: React.FC<UploadPageProps> = ({
         <input
           ref={replaceInputRef}
           type="file"
-          accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp,.doc,.docx,.hwp,.hwpx,.txt"
+          accept={ACCEPT_ATTR}
           style={{ display: 'none' }}
           onChange={(e) => {
             if (e.target.files && e.target.files[0] && replaceTargetId) {
@@ -168,7 +170,7 @@ export const UploadPage: React.FC<UploadPageProps> = ({
                       className={`status-badge ${
                         item.status === '완료'
                           ? 'badge-done'
-                          : item.status === '검사 중' || item.status === '대기'
+                          : item.status === '검사 중' || item.status === '대기' || item.status === '업로드 중'
                           ? 'badge-progress'
                           : 'badge-fail'
                       }`}
@@ -234,7 +236,7 @@ export const UploadPage: React.FC<UploadPageProps> = ({
             disabled={!hasReadyFiles}
             onClick={onStartInspection}
           >
-            검사 시작
+            검사 진행 보기
           </button>
         </div>
       )}

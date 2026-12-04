@@ -1,58 +1,33 @@
+// 업로드·검사 진행 화면(front1)에서 쓰는 화면용 타입.
+// 서버와 주고받는 타입은 types/api.ts (shared/api-types.ts) 를 쓴다.
+
 export type FileCategory = 'PDF' | '이미지' | '문서';
 
-export type FileProcessStatus = '대기' | '검사 중' | '완료' | '실패';
+/** 업로드 화면: 업로드 중 · 완료(서버 접수) · 실패 / 검사 진행 화면: 대기 · 검사 중 · 완료 · 실패 */
+export type FileProcessStatus = '업로드 중' | '대기' | '검사 중' | '완료' | '실패';
 
-export type BinaryVerdict = '위조 의심' | '위조 가능성 낮음';
-
-export type NavTab = 'upload' | 'progress' | 'results' | 'docs';
-
-export interface SuspiciousRegion {
-  id: string;
-  page: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  label: string;
-}
-
-export interface InspectionResultDetail {
-  fileId: string;
-  verdict: BinaryVerdict;
-  confidenceScore: number;
-  explanations: string[];
-  suspiciousRegions: SuspiciousRegion[];
-  isMockResult?: boolean;
-  analyzedAt: string;
-}
+export type UploadErrorType =
+  | 'UNSUPPORTED_FORMAT'
+  | 'EMPTY_FILE'
+  | 'ENCRYPTED_PDF'
+  | 'NETWORK_ERROR'
+  | 'SERVER_REJECTED'
+  | 'ANALYSIS_ERROR';
 
 export interface InspectionFileItem {
+  /** 업로드 전에는 화면에서 만든 임시 id, 업로드 후에는 서버 fileId */
   fileId: string;
-  sessionToken: string;
+  /** 서버에 접수되면 true. 삭제할 때 서버에 요청할지 정한다. */
+  uploaded?: boolean;
   fileName: string;
   category: FileCategory;
-  mimeType: string;
   sizeBytes: number;
   uploadedAt: string;
   status: FileProcessStatus;
-  errorType?: 'UNSUPPORTED_FORMAT' | 'EMPTY_FILE' | 'ENCRYPTED_PDF' | 'NETWORK_ERROR' | 'ANALYSIS_TIMEOUT' | 'ANALYSIS_ERROR';
+  errorType?: UploadErrorType;
   errorMessage?: string;
-  previewUrl?: string;
+  /** 실패했을 때 다시 보내기 위해 원본을 들고 있는다 */
   rawFile?: File;
-  result?: InspectionResultDetail;
-}
-
-export interface UploadResponseItem {
-  fileId: string;
-  fileName: string;
-  status: FileProcessStatus;
-  uploadedAt: string;
-}
-
-export interface ApiErrorResponse {
-  code: string;
-  message: string;
-  retryable: boolean;
 }
 
 export interface ActiveModalInfo {

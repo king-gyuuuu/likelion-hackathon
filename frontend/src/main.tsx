@@ -2,12 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
-import { USE_MOCK } from './api/client';
-import { getSessionToken, setSessionToken } from './session';
+import { createSession, USE_MOCK } from './api/client';
 import './styles.css';
 
-// 가짜 데이터 모드에서는 업로드 없이도 결과 목록을 볼 수 있게 세션을 만들어 둔다.
-if (USE_MOCK && !getSessionToken()) setSessionToken('mock-session');
+// 가짜 데이터 모드: 서버 대신 메모리에 예시 데이터가 있는 세션을 매번 새로 만든다.
+if (USE_MOCK) await createSession();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

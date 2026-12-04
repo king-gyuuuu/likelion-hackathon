@@ -1,104 +1,80 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  ActiveModalInfo,
-  InspectionFileItem,
-} from './types/inspection';
-import {
-  deleteFileFromBackend,
-  detectFileCategory,
-  formatKoreanDate,
-  getOrCreateSessionToken,
-  isPdfEncrypted,
-  requestFileInspection,
-  uploadFileToBackend,
-} from './services/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
-import { AppLayout } from './components/Layout';
+import { listFiles, reanalyzeFile, uploadFiles, deleteFile } from './api/client';
+import { ApiError } from './api/errors';
 import { ErrorModal } from './components/ErrorModal';
-import { UploadPage } from './pages/UploadPage';
-import { ProgressPage } from './pages/ProgressPage';
+import { ErrorPanel } from './components/ErrorPanel';
+import { AppLayout } from './components/Layout';
+import { formatDate, isInProgress, STATUS_LABEL } from './format';
 import AccessDeniedPage from './pages/AccessDeniedPage';
+import BatchDetailPage from './pages/BatchDetailPage';
 import DocsPage from './pages/DocsPage';
+import { ProgressPage } from './pages/ProgressPage';
 import ResultDetailPage from './pages/ResultDetailPage';
 import ResultListPage from './pages/ResultListPage';
-import { getSessionToken, setSessionToken } from './session';
+import { UploadPage } from './pages/UploadPage';
+import { detectFileCategory, formatKoreanDate, isPdfEncrypted } from './services/api';
+import type { FileItem, FileKind } from './types/api';
+import type { ActiveModalInfo, FileCategory, InspectionFileItem } from './types/inspection';
 
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const AUTO_EXPIRE_MS = 24 * 60 * 60 * 1000;
+/** 검사 진행 화면에서 상태를 다시 조회하는 간격 (docs/api.md: 1~2초) */
+const POLL_MS = 1500;
+
+const KIND_TO_CATEGORY: Record<FileKind, FileCategory> = { image: '이미지', pdf: 'PDF', document: '문서' };
 
 export function App() {
   const navigate = useNavigate();
-  const [sessionToken] = useState<string>(() => {
-    const existingToken = getSessionToken();
-    if (existingToken) return existingToken;
-    const token = getOrCreateSessionToken();
-    setSessionToken(token);
-    return token;
-  });
   const [files, setFiles] = useState<InspectionFileItem[]>([]);
   const [modal, setModal] = useState<ActiveModalInfo | null>(null);
   const [inlineErrorBanner, setInlineErrorBanner] = useState<string | null>(null);
   const [retryingIds, setRetryingIds] = useState<Set<string>>(new Set());
   const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
-  const createdTimestamps = useRef<Map<string, number>>(new Map());
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const now = Date.now();
-      setFiles((prev) =>
-        prev.filter((item) => {
-          const created = createdTimestamps.current.get(item.fileId) || now;
-          if (now - created >= AUTO_EXPIRE_MS) {
-            if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-            createdTimestamps.current.delete(item.fileId);
-            return false;
-          }
-          return true;
-        })
-      );
-    }, 60000);
-    return () => clearInterval(interval);
-  }, []);
+  const patch = (fileId: string, change: Partial<InspectionFileItem>) =>
+    setFiles((prev) => prev.map((f) => (f.fileId === fileId ? { ...f, ...change } : f)));
 
+  /** 파일 하나를 서버에 올린다. 파일별 상태와 재시도를 위해 한 개씩 보낸다 (FEAT-002). */
   const performUpload = async (item: InspectionFileItem) => {
+    if (!item.rawFile) return;
+    patch(item.fileId, { status: '업로드 중', errorType: undefined, errorMessage: undefined });
     try {
-      const res = await uploadFileToBackend(item, sessionToken);
-      setFiles((prev) =>
-        prev.map((f) =>
-          f.fileId === item.fileId
-            ? {
-                ...f,
-                fileId: res.fileId,
-                status: '완료',
-                errorType: undefined,
-                errorMessage: undefined,
-              }
-            : f
-        )
-      );
-    } catch {
-      setFiles((prev) =>
-        prev.map((f) =>
-          f.fileId === item.fileId
-            ? {
-                ...f,
-                status: '실패',
-                errorType: 'NETWORK_ERROR',
-                errorMessage: '네트워크 오류로 업로드에 실패했습니다.',
-              }
-            : f
-        )
-      );
-      setModal({
-        type: 'NETWORK_ERROR',
-        title: `${item.fileName} 업로드에 실패했습니다`,
-        description:
-          '네트워크 연결이 불안정해 파일을 서버로 전송하지 못했습니다. 연결을 확인한 뒤 다시 시도하거나 파일을 교체해 주세요.',
-        targetFileId: item.fileId,
-        targetFileName: item.fileName,
+      const res = await uploadFiles([item.rawFile]);
+      const accepted = res.files[0];
+      const rejected = res.rejected[0];
+      if (accepted) {
+        // 서버가 준 fileId로 바꾼다. 이후 삭제·조회는 이 id를 쓴다.
+        patch(item.fileId, { fileId: accepted.fileId, uploaded: true, status: '완료', rawFile: undefined });
+        return;
+      }
+      const message = rejected?.error.message ?? '서버가 이 파일을 받지 않았습니다. 다른 파일로 교체해 주세요.';
+      patch(item.fileId, {
+        status: '실패',
+        errorType: rejected?.error.code === 'ENCRYPTED_PDF' ? 'ENCRYPTED_PDF' : 'SERVER_REJECTED',
+        errorMessage: message,
       });
+      setModal({ type: 'INPUT_ERROR', title: `${item.fileName}을(를) 검사할 수 없습니다`, description: message });
+    } catch (e) {
+      const network = e instanceof ApiError && e.code === 'NETWORK';
+      const message = e instanceof ApiError ? e.message : '업로드에 실패했습니다.';
+      patch(item.fileId, {
+        status: '실패',
+        errorType: network ? 'NETWORK_ERROR' : 'SERVER_REJECTED',
+        errorMessage: message,
+      });
+      setModal(
+        network
+          ? {
+              type: 'NETWORK_ERROR',
+              title: `${item.fileName} 업로드에 실패했습니다`,
+              description: '네트워크 연결이 불안정해 파일을 서버로 전송하지 못했습니다. 연결을 확인한 뒤 다시 시도하거나 파일을 교체해 주세요.',
+              targetFileId: item.fileId,
+              targetFileName: item.fileName,
+            }
+          : { type: 'INPUT_ERROR', title: `${item.fileName} 업로드에 실패했습니다`, description: message },
+      );
     }
   };
 
@@ -108,7 +84,7 @@ export function App() {
 
     if (files.length + incoming.length > MAX_FILES) {
       setInlineErrorBanner(
-        `한 번에 최대 ${MAX_FILES}개까지만 업로드할 수 있습니다. 기존 파일을 일부 제거한 뒤 다시 선택해 주세요.`
+        `한 번에 최대 ${MAX_FILES}개까지만 업로드할 수 있습니다. 기존 파일을 일부 제거한 뒤 다시 선택해 주세요.`,
       );
       setModal({
         type: 'INPUT_ERROR',
@@ -123,20 +99,16 @@ export function App() {
 
     for (const rawFile of incoming) {
       const signature = `${rawFile.name}_${rawFile.size}`;
-      if (existingSignatures.has(signature)) {
-        continue;
-      }
+      if (existingSignatures.has(signature)) continue; // 같은 파일을 두 번 고르면 한 번만 검사
       existingSignatures.add(signature);
 
       const category = detectFileCategory(rawFile);
       if (!category) {
-        setInlineErrorBanner(
-          `${rawFile.name}: 지원하지 않는 파일 형식입니다. 이미지, PDF, 문서 파일로 교체해 주세요.`
-        );
+        setInlineErrorBanner(`${rawFile.name}: 지원하지 않는 파일 형식입니다. PDF, JPG, PNG, WEBP, Word(.docx) 파일로 교체해 주세요.`);
         setModal({
           type: 'INPUT_ERROR',
           title: '지원하지 않는 파일 형식입니다',
-          description: `${rawFile.name} 파일은 검사할 수 없는 형식입니다. 이미지(JPG, PNG), PDF, 문서(DOCX, HWP) 파일로 교체해 주세요.`,
+          description: `${rawFile.name} 파일은 검사할 수 없는 형식입니다. PDF, 이미지(JPG, PNG, WEBP), Word(.docx) 파일로 교체해 주세요.`,
         });
         continue;
       }
@@ -161,84 +133,55 @@ export function App() {
         continue;
       }
 
-      const encrypted = await isPdfEncrypted(rawFile);
-      const fileId = `file_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-      const uploadedAt = formatKoreanDate();
-      createdTimestamps.current.set(fileId, Date.now());
+      const localId = `local_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      const base: InspectionFileItem = {
+        fileId: localId,
+        fileName: rawFile.name,
+        category,
+        sizeBytes: rawFile.size,
+        uploadedAt: formatKoreanDate(),
+        status: '업로드 중',
+        rawFile,
+      };
 
-      if (encrypted) {
-        const failedItem: InspectionFileItem = {
-          fileId,
-          sessionToken,
-          fileName: rawFile.name,
-          category: 'PDF',
-          mimeType: rawFile.type || 'application/pdf',
-          sizeBytes: rawFile.size,
-          uploadedAt,
-          status: '실패',
-          errorType: 'ENCRYPTED_PDF',
-          errorMessage: '비밀번호로 보호된 암호화 PDF입니다.',
-          rawFile,
-        };
-        setFiles((prev) => [...prev, failedItem]);
+      if (await isPdfEncrypted(rawFile)) {
+        setFiles((prev) => [
+          ...prev,
+          { ...base, status: '실패', errorType: 'ENCRYPTED_PDF', errorMessage: '비밀번호로 보호된 암호화 PDF입니다.' },
+        ]);
         setModal({
           type: 'ENCRYPTED_PDF',
           title: '암호화된 PDF는 검사할 수 없습니다',
           description: `${rawFile.name} 파일이 비밀번호로 보호되어 있어 내용을 읽을 수 없습니다. 보호를 해제한 파일로 교체해 주세요.`,
-          targetFileId: fileId,
+          targetFileId: localId,
           targetFileName: rawFile.name,
         });
         continue;
       }
 
-      const previewUrl =
-        category === '이미지' || category === 'PDF' ? URL.createObjectURL(rawFile) : undefined;
-
-      const newItem: InspectionFileItem = {
-        fileId,
-        sessionToken,
-        fileName: rawFile.name,
-        category,
-        mimeType: rawFile.type,
-        sizeBytes: rawFile.size,
-        uploadedAt,
-        status: '검사 중',
-        previewUrl,
-        rawFile,
-      };
-      validToUpload.push(newItem);
+      validToUpload.push(base);
     }
 
     if (validToUpload.length > 0) {
       setFiles((prev) => [...prev, ...validToUpload]);
-      for (const item of validToUpload) {
-        void performUpload(item);
-      }
+      // 묶음(batchId)이 첫 응답으로 정해지므로 순서대로 올린다.
+      for (const item of validToUpload) await performUpload(item);
     }
   };
 
   const handleRetryUpload = async (fileId: string) => {
-    if (retryingIds.has(fileId)) return;
+    if (retryingIds.has(fileId)) return; // 재시도 중 중복 클릭 무시
     const target = files.find((f) => f.fileId === fileId);
     if (!target) return;
 
-    if (target.errorType === 'ENCRYPTED_PDF') {
+    if (target.errorType === 'ENCRYPTED_PDF' || target.errorType === 'SERVER_REJECTED') {
       setReplaceTargetId(fileId);
       replaceInputRef.current?.click();
       return;
     }
 
     setRetryingIds((prev) => new Set(prev).add(fileId));
-    setFiles((prev) =>
-      prev.map((f) =>
-        f.fileId === fileId
-          ? { ...f, status: '검사 중', errorType: undefined, errorMessage: undefined }
-          : f
-      )
-    );
-
     await performUpload(target);
-
     setRetryingIds((prev) => {
       const next = new Set(prev);
       next.delete(fileId);
@@ -247,108 +190,30 @@ export function App() {
   };
 
   const handleReplaceFile = async (targetFileId: string, newFile: File) => {
-    setFiles((prev) =>
-      prev.filter((f) => {
-        if (f.fileId === targetFileId) {
-          if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
-          return false;
-        }
-        return true;
-      })
-    );
+    setFiles((prev) => prev.filter((f) => f.fileId !== targetFileId));
     setReplaceTargetId(null);
     await handleSelectFiles([newFile]);
   };
 
   const handleRemoveFile = async (fileId: string) => {
-    const ok = await deleteFileFromBackend(fileId, sessionToken);
-    if (!ok) {
-      setModal({
-        type: 'INPUT_ERROR',
-        title: '파일 제거에 실패했습니다',
-        description: '서버에서 자료를 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.',
-      });
-      return;
-    }
-
-    setFiles((prev) =>
-      prev.filter((f) => {
-        if (f.fileId === fileId) {
-          if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
-          createdTimestamps.current.delete(fileId);
-          return false;
-        }
-        return true;
-      })
-    );
-  };
-
-  const runInspectionForFile = async (item: InspectionFileItem) => {
-    setFiles((prev) =>
-      prev.map((f) =>
-        f.fileId === item.fileId
-          ? { ...f, status: '검사 중', errorType: undefined, errorMessage: undefined }
-          : f
-      )
-    );
-
-    try {
-      const result = await requestFileInspection(item, sessionToken);
-      setFiles((prev) =>
-        prev.map((f) =>
-          f.fileId === item.fileId
-            ? {
-                ...f,
-                status: '완료',
-                result,
-              }
-            : f
-        )
-      );
-    } catch {
-      setFiles((prev) =>
-        prev.map((f) =>
-          f.fileId === item.fileId
-            ? {
-                ...f,
-                status: '실패',
-                errorType: 'ANALYSIS_ERROR',
-                errorMessage: '분석 중 연결이 끊겨 검사를 마치지 못했습니다. 다른 파일의 검사에는 영향이 없습니다.',
-              }
-            : f
-        )
-      );
-    }
-  };
-
-  const handleStartInspection = () => {
-    const targets = files.filter((f) => f.status === '완료' || f.status === '대기');
-    if (targets.length === 0) return;
-
-    setFiles((prev) =>
-      prev.map((f) =>
-        f.status === '완료' || f.status === '대기' ? { ...f, status: '대기' } : f
-      )
-    );
-    navigate('/progress');
-
-    targets.forEach((item, index) => {
-      setTimeout(() => {
-        void runInspectionForFile(item);
-      }, index * 350);
-    });
-  };
-
-  const handleRetryInspection = (fileId: string) => {
     const target = files.find((f) => f.fileId === fileId);
     if (!target) return;
-    if (target.errorType === 'ENCRYPTED_PDF') {
-      navigate('/upload');
-      setReplaceTargetId(fileId);
-      replaceInputRef.current?.click();
-      return;
+    if (target.uploaded) {
+      try {
+        await deleteFile(fileId);
+      } catch (e) {
+        // 이미 지워진 파일은 목록에서도 지운다. 그 밖의 실패는 성공처럼 보이지 않게 안내한다 (FEAT-010).
+        if (!(e instanceof ApiError && e.code === 'NOT_FOUND')) {
+          setModal({
+            type: 'INPUT_ERROR',
+            title: '파일 제거에 실패했습니다',
+            description: e instanceof ApiError ? e.message : '서버에서 자료를 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+          });
+          return;
+        }
+      }
     }
-    void runInspectionForFile(target);
+    setFiles((prev) => prev.filter((f) => f.fileId !== fileId));
   };
 
   const handleModalPrimaryAction = (activeModal: ActiveModalInfo) => {
@@ -378,41 +243,101 @@ export function App() {
                 onRetryFile={handleRetryUpload}
                 onReplaceFile={handleReplaceFile}
                 onRemoveFile={handleRemoveFile}
-                onStartInspection={handleStartInspection}
+                onStartInspection={() => navigate('/progress')}
                 replaceInputRef={replaceInputRef}
                 replaceTargetId={replaceTargetId}
-                variant={
-                  modal?.type === 'NETWORK_ERROR'
-                    ? 'upload-failure'
-                    : modal
-                    ? 'input-error'
-                    : 'default'
-                }
+                variant={modal?.type === 'NETWORK_ERROR' ? 'upload-failure' : modal ? 'input-error' : 'default'}
               />
             }
           />
-          <Route
-            path="/progress"
-            element={
-              <ProgressPage
-                files={files}
-                onRetryInspection={handleRetryInspection}
-                onRefreshStatus={() => setFiles((prev) => [...prev])}
-                onGoToResults={() => navigate('/results')}
-              />
-            }
-          />
+          <Route path="/progress" element={<ProgressRoute />} />
           <Route path="/results" element={<ResultListPage />} />
           <Route path="/results/:fileId" element={<ResultDetailPage />} />
+          <Route path="/batches/:batchId" element={<BatchDetailPage />} />
           <Route path="/access-denied" element={<AccessDeniedPage />} />
           <Route path="/docs" element={<DocsPage />} />
           <Route path="*" element={<Navigate to="/upload" replace />} />
         </Route>
       </Routes>
-      <ErrorModal
-        modal={modal}
-        onClose={() => setModal(null)}
-        onPrimaryAction={handleModalPrimaryAction}
+      <ErrorModal modal={modal} onClose={() => setModal(null)} onPrimaryAction={handleModalPrimaryAction} />
+    </>
+  );
+}
+
+/** 검사 진행 화면: 서버의 파일 상태를 주기적으로 조회해 보여준다 (FEAT-006, FEAT-008). */
+function ProgressRoute() {
+  const navigate = useNavigate();
+  const [serverFiles, setServerFiles] = useState<FileItem[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      setServerFiles(await listFiles());
+      setLoadError(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'SESSION_REQUIRED') {
+        setServerFiles([]); // 아직 업로드하지 않았거나 세션이 만료됨
+        setLoadError(null);
+      } else {
+        setLoadError(e instanceof ApiError ? e.message : '검사 상태를 불러오지 못했습니다.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const running = serverFiles.some((f) => isInProgress(f.status));
+  useEffect(() => {
+    if (!running || loadError) return;
+    const id = setInterval(() => void refresh(), POLL_MS);
+    return () => clearInterval(id);
+  }, [running, loadError, refresh]);
+
+  const items: InspectionFileItem[] = serverFiles.map((f) => ({
+    fileId: f.fileId,
+    uploaded: true,
+    fileName: f.originalName,
+    category: KIND_TO_CATEGORY[f.kind],
+    sizeBytes: f.size,
+    uploadedAt: formatDate(f.uploadedAt),
+    status: STATUS_LABEL[f.status] as InspectionFileItem['status'],
+    errorType: f.error ? 'ANALYSIS_ERROR' : undefined,
+    errorMessage: f.error?.message,
+  }));
+
+  const retry = async (fileId: string) => {
+    try {
+      await reanalyzeFile(fileId);
+    } catch (e) {
+      setLoadError(e instanceof ApiError ? e.message : '다시 검사를 요청하지 못했습니다.');
+    }
+    await refresh();
+  };
+
+  return (
+    <>
+      {loadError && (
+        <div className="page-container" style={{ paddingBottom: 0 }}>
+          <ErrorPanel
+            title="서버에 연결하지 못했습니다"
+            message={`${loadError} 계속 실패하면 업로드 화면으로 돌아가 파일을 다시 선택하세요.`}
+            retryLabel="연결 재시도"
+            onRetry={() => void refresh()}
+            retrying={loading}
+          />
+        </div>
+      )}
+      <ProgressPage
+        files={items}
+        onRetryInspection={(id) => void retry(id)}
+        onRefreshStatus={() => void refresh()}
+        onGoToResults={() => navigate('/results')}
       />
     </>
   );

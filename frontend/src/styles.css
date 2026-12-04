@@ -80,8 +80,8 @@ button { font: inherit; color: inherit; }
 }
 .badge-completed { background: var(--green-bg); color: var(--green); }
 .badge-failed { background: var(--red-bg); color: var(--red); }
-.badge-pending { background: var(--yellow-bg); color: var(--yellow); }
-.badge-processing { background: #eee; color: var(--text-sub); }
+.badge-queued { background: var(--yellow-bg); color: var(--yellow); }
+.badge-analyzing { background: #eee; color: var(--text-sub); }
 .badge-mock { background: var(--yellow-bg); color: var(--yellow); }
 
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -150,7 +150,7 @@ button { font: inherit; color: inherit; }
 .verdict-card { overflow: hidden; }
 .verdict-head { background: var(--bg-soft); padding: 20px 26px; border-bottom: 1px solid var(--line); }
 .verdict-text { font-size: 30px; font-weight: 700; margin-top: 4px; }
-.verdict-suspected_forgery .verdict-text { color: var(--red); }
+.verdict-suspected .verdict-text { color: var(--red); }
 .verdict-rows { margin: 0; padding: 16px 26px; display: flex; flex-direction: column; gap: 12px; }
 .verdict-rows div { display: flex; justify-content: space-between; }
 .verdict-rows dd { margin: 0; }
@@ -756,3 +756,35 @@ button { font: inherit; color: inherit; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ── 백엔드 연동: 판별 배지·근거·교차검증 ─────────────── */
+.badge-verdict-suspected { background: var(--red-bg); color: var(--red); }
+.badge-verdict-low_risk { background: #eaf1f7; color: #3d6f99; }
+.badge-severity-high { background: var(--red-bg); color: var(--red); }
+.badge-severity-medium { background: var(--yellow-bg); color: var(--yellow); }
+.badge-severity-low, .badge-severity-info { background: #eee; color: var(--text-sub); }
+.badge-outcome-mismatch { background: #fdf1d8; color: #8a5a00; }
+.badge-outcome-review { background: #fdeadb; color: #9a4a12; }
+.badge-outcome-match { background: var(--green-bg); color: var(--green); }
+.badge-outcome-skipped { background: #eee; color: var(--muted); }
+
+ul.explanations { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 14px; }
+.finding { display: flex; flex-direction: column; gap: 6px; padding-left: 12px; border-left: 3px solid #ddd; }
+.finding-high { border-left-color: var(--red); }
+.finding-medium { border-left-color: #e3b04b; }
+.finding-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.region-reasons { margin: 6px 0 0; padding-left: 18px; color: var(--text-sub); font-size: 13px; line-height: 1.7; }
+
+.batch-list { list-style: none; margin: 0; padding: 0; overflow: hidden; }
+.batch-list .file-result { gap: 8px; }
+.check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.check { padding: 18px 22px; display: flex; flex-direction: column; gap: 8px; }
+.check p { color: var(--text-sub); font-size: 15px; }
+.check-mismatch { border-left: 4px solid #e3a33b; }
+.check-review { border-left: 4px solid #e58a4e; }
+.check-match { border-left: 4px solid #6aa58b; }
+.check-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.evidence { margin-top: 4px; border: 1px solid var(--line); border-radius: 8px; }
+.evidence th, .evidence td { padding: 8px 12px; font-size: 14px; }
+.toggle-skipped { background: none; border: none; padding: 0; margin-top: 12px; cursor: pointer; color: var(--text-sub); }
+.check-notice { margin-top: 12px; }
