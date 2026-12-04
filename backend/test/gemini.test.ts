@@ -18,15 +18,17 @@ function stubbed(reply: (call: Call) => Promise<{ text?: string }>) {
   return { extractor, calls };
 }
 
+const NONE = { likelihood: "none", summary: "흔적 없음.", findings: [] };
 const pdfInput = { buf: Buffer.from("%PDF-1.7 test"), kind: "pdf" as const, mimeType: "application/pdf", originalName: "성적증명서.pdf" };
 
 describe("Gemini 서류 읽기", () => {
   it("PDF 를 inlineData 로 보내고 JSON 스키마로 받은 값을 돌려준다", async () => {
     const expected = fields({ docType: "graduation" });
-    const { extractor, calls } = stubbed(async () => ({ text: JSON.stringify(expected) }));
+    const { extractor, calls } = stubbed(async () => ({ text: JSON.stringify({ fields: expected, aiTraces: NONE }) }));
     const result = await extractor.extract(pdfInput, new AbortController().signal);
 
-    expect(result).toEqual(expected);
+    expect(result.fields).toEqual(expected);
+    expect(result.aiTraces).toEqual(NONE);
     const call = calls[0];
     expect(call.model).toBe("gemini-test");
     expect(call.contents[0].parts[0]).toEqual({ inlineData: { mimeType: "application/pdf", data: pdfInput.buf.toString("base64") } });
@@ -36,7 +38,7 @@ describe("Gemini 서류 읽기", () => {
   });
 
   it("Word 파일은 변경 추적으로 지운 글자를 빼고 본문 텍스트로 보낸다", async () => {
-    const { extractor, calls } = stubbed(async () => ({ text: JSON.stringify(fields({ docType: "career" })) }));
+    const { extractor, calls } = stubbed(async () => ({ text: JSON.stringify({ fields: fields({ docType: "career" }), aiTraces: NONE }) }));
     await extractor.extract(
       { buf: await careerDocx({ tampered: true }), kind: "document", mimeType: "application/msword", originalName: "경력.docx" },
       new AbortController().signal,
@@ -47,7 +49,7 @@ describe("Gemini 서류 읽기", () => {
   });
 
   it("스키마에 Gemini 가 지원하는 키워드만 쓴다", async () => {
-    const { extractor, calls } = stubbed(async () => ({ text: JSON.stringify(fields({ docType: "other" })) }));
+    const { extractor, calls } = stubbed(async () => ({ text: JSON.stringify({ fields: fields({ docType: "other" }), aiTraces: NONE }) }));
     await extractor.extract(pdfInput, new AbortController().signal);
     const allowed = new Set(["$id", "$defs", "$ref", "$anchor", "type", "format", "title", "description", "enum", "items", "prefixItems", "minItems", "maxItems", "minimum", "maximum", "anyOf", "oneOf", "properties", "additionalProperties", "required", "propertyOrdering"]);
     const used = new Set<string>();
@@ -64,7 +66,7 @@ describe("Gemini 서류 읽기", () => {
   });
 
   it("형식이 틀린 응답은 거부한다", async () => {
-    const { extractor } = stubbed(async () => ({ text: JSON.stringify({ docType: "resume" }) }));
+    const { extractor } = stubbed(async () => ({ text: JSON.stringify({ fields: { docType: "resume" }, aiTraces: NONE }) }));
     await expect(extractor.extract(pdfInput, new AbortController().signal)).rejects.toBeInstanceOf(ExtractionError);
   });
 
@@ -84,10 +86,10 @@ describe("Gemini 서류 읽기", () => {
     let n = 0;
     const { extractor, calls } = stubbed(async () => {
       if (++n < 3) throw new ApiError({ message: "UNAVAILABLE", status: 503 });
-      return { text: JSON.stringify(fields({ docType: "transcript" })) };
+      return { text: JSON.stringify({ fields: fields({ docType: "transcript" }), aiTraces: NONE }) };
     });
     const result = await extractor.extract(pdfInput, new AbortController().signal);
-    expect(result.docType).toBe("transcript");
+    expect(result.fields.docType).toBe("transcript");
     expect(calls).toHaveLength(3);
   });
 

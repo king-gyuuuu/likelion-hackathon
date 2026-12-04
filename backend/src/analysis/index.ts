@@ -23,16 +23,20 @@ export const SUSPECT_THRESHOLD = 40;
 /** 3차(AI 생성·수정 흔적)에 속하는 근거. 나머지는 모두 2차(편집 프로그램) */
 const AI_STAGE_CODES = new Set(["PDF_AI_TOOL", "IMG_AI_MARK", "IMG_AI_TOOL"]);
 
+/** 서버 안에서 하는 검사 (2차 전체 + 3차 중 파일에 남은 AI 표시). Gemini 판독은 따로 합친다 */
+export async function inspect(buf: Buffer, kind: FileKind, signal: AbortSignal): Promise<AnalyzerOutput> {
+  if (kind === "pdf") return analyzePdf(buf, signal);
+  if (kind === "image") return analyzeImage(buf, signal);
+  return analyzeDocx(buf);
+}
+
+/** AI 판독 없이 서버 검사만으로 판정 (테스트·로컬 확인용) */
 export async function analyze(buf: Buffer, kind: FileKind, signal: AbortSignal): Promise<AnalysisResult> {
-  let output: AnalyzerOutput;
-  if (kind === "pdf") output = await analyzePdf(buf, signal);
-  else if (kind === "image") output = await analyzeImage(buf, signal);
-  else output = await analyzeDocx(buf);
-  return score(output);
+  return score(await inspect(buf, kind, signal));
 }
 
 function stageOf(f: RawFinding): InspectionStage {
-  return AI_STAGE_CODES.has(f.code) ? "ai" : "editing";
+  return AI_STAGE_CODES.has(f.code) || f.source === "ai_vision" ? "ai" : "editing";
 }
 
 /**
@@ -69,11 +73,16 @@ const NO_TRACE: Record<InspectionStage, Omit<Finding, "stage">> = {
     severity: "info",
     source: "metadata",
     message:
-      "AI로 만들었다는 표시를 찾지 못했어요. 표시를 지운 AI 생성 이미지는 이 검사로 잡히지 않을 수 있어요.",
+      "파일에 남은 AI 생성 표시(AI 도구 기록, C2PA 등)는 찾지 못했어요.",
   },
 };
 
-export function score({ findings, regions }: AnalyzerOutput): AnalysisResult {
+/**
+ * local: 서버 검사 결과, vision: Gemini 의 3차 AI 판독 (ai-vision.ts)
+ */
+export function score(local: AnalyzerOutput, vision: AnalyzerOutput = { findings: [], regions: [] }): AnalysisResult {
+  const findings = [...local.findings, ...vision.findings];
+  const regions = [...local.regions, ...vision.regions];
   const tagged: Finding[] = findings.map((f) => ({ ...f, stage: stageOf(f) }));
 
   const stageResult = (stage: InspectionStage): StageResult => {
@@ -82,8 +91,8 @@ export function score({ findings, regions }: AnalyzerOutput): AnalysisResult {
     return {
       ...judge(own),
       explanations,
-      // 지금 의심 영역은 모두 2차 검사(글꼴, 압축 흔적, 복제 영역 등)에서 나온다
-      regions: stage === "editing" ? regions : [],
+      // 서버 검사의 영역(글꼴, 복제 등)은 2차, Gemini 판독 영역은 3차
+      regions: stage === "editing" ? local.regions : vision.regions,
     };
   };
   const stages = { editing: stageResult("editing"), ai: stageResult("ai") };

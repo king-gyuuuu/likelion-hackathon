@@ -39,6 +39,7 @@ export const SOURCE_LABEL: Record<EvidenceSource, string> = {
   font: '글꼴',
   ela: '픽셀 분석',
   exif: '사진 정보',
+  ai_vision: 'AI 판독',
 };
 
 export const SEVERITY_LABEL: Record<Severity, string> = {

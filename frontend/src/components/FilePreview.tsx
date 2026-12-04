@@ -4,9 +4,12 @@ import { useEffect, useState } from 'react';
 import { getFileContent } from '../api/client';
 import type { FileItem, SuspiciousRegion } from '../types/api';
 
+/** tone 'ai' = 3차 AI 판독이 지목한 위치 (2차와 다른 색) */
+export type ToneRegion = SuspiciousRegion & { tone?: 'ai' };
+
 interface Props {
   file: FileItem;
-  regions: SuspiciousRegion[];
+  regions: ToneRegion[];
 }
 
 type Preview =
@@ -90,7 +93,7 @@ export function FilePreview({ file, regions }: Props) {
             onError={() => setPreview({ kind: 'none' })} />
           {pageRegions.map((r, i) => (
             // 좌표는 0~1 비율이라 미리보기 크기에 그대로 맞는다. 번호는 아래 목록과 같다.
-            <div key={i} className="region" title={r.reason}
+            <div key={i} className={`region${r.tone === 'ai' ? ' region-ai' : ''}`} title={r.reason}
               style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.width * 100}%`, height: `${r.height * 100}%` }}>
               <span className="region-no">{i + 1}</span>
             </div>
@@ -113,7 +116,12 @@ export function FilePreview({ file, regions }: Props) {
 
       {pageRegions.length > 0 ? (
         <ol className="region-reasons">
-          {pageRegions.map((r, i) => <li key={i}><span className="region-no">{i + 1}</span>{r.reason}</li>)}
+          {pageRegions.map((r, i) => (
+            <li key={i}>
+              <span className={`region-no${r.tone === 'ai' ? ' region-no-ai' : ''}`}>{i + 1}</span>
+              <span>{r.tone === 'ai' && <b className="region-tag">3차 AI 판독</b>}{r.reason}</span>
+            </li>
+          ))}
         </ol>
       ) : (
         <p className="muted small preview-note">

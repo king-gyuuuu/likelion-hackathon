@@ -168,10 +168,11 @@ export function createApp({ service, uploadDir }: AppOptions) {
         uploadedAt: new Date(),
         path: filePath,
         status: "queued",
+        inspection: null,
         result: null,
         error: null,
         abort: null,
-        extraction: { status: "pending", fields: null, error: null, abort: null },
+        extraction: { status: "pending", fields: null, aiTraces: null, error: null, abort: null },
       };
       store.addFile(stored);
       accepted.push(stored);

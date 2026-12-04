@@ -27,13 +27,14 @@ const matches = (f: FileItem, filter: Filter) =>
   (filter === 'in_progress' && isInProgress(f.status)) ||
   (filter === 'failed' && f.status === 'failed');
 
-const SOURCES: EvidenceSource[] = ['structure', 'font', 'metadata', 'exif', 'ela'];
+const SOURCES: EvidenceSource[] = ['structure', 'font', 'metadata', 'exif', 'ela', 'ai_vision'];
 const SOURCE_HINT: Record<EvidenceSource, string> = {
   structure: '가려진 글자, 덧붙여 저장한 흔적',
   font: '한 칸만 다른 글꼴',
   metadata: '편집 프로그램 기록, 수정 날짜',
   exif: '사진 속 편집 프로그램 기록',
   ela: '압축 흔적, 복제 영역, 덧댄 글자',
+  ai_vision: 'AI가 그림을 보고 판독 (사람 확인 필요)',
 };
 const POLL_MS = 2000;
 

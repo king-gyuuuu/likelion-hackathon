@@ -136,7 +136,7 @@ function ResultView({ file, result }: { file: FileItem; result: AnalysisResult }
               </div>
               <div className="stage-card-value">{s.riskScore}<small>점</small><RiskBadge level={s.riskLevel} /></div>
               <RiskMeter score={s.riskScore} level={s.riskLevel} compact />
-              <p>{n > 0 ? `근거 ${n}개` : '점수를 올린 근거 없음'}{st === 'ai' ? ' · 파일 속 AI 표시만 확인하는 기본 검사' : ''}</p>
+              <p>{n > 0 ? `근거 ${n}개` : '점수를 올린 근거 없음'}{st === 'ai' ? ' · AI 생성 표시 + AI 판독(사람 확인 필요)' : ''}</p>
             </div>
           );
         })}
@@ -148,10 +148,15 @@ function ResultView({ file, result }: { file: FileItem; result: AnalysisResult }
           <header className="card-head">
             <div>
               <h2>의심 위치</h2>
-              <p>{result.regions.length > 0 ? `분석기가 지목한 위치 ${result.regions.length}곳` : '위치를 특정한 근거는 없어요'}</p>
+              <p>{result.regions.length > 0
+                ? `2차 ${result.stages.editing.regions.length}곳 · 3차 AI 판독 ${result.stages.ai.regions.length}곳 (보라색)`
+                : '위치를 특정한 근거는 없어요'}</p>
             </div>
           </header>
-          <FilePreview file={file} regions={result.regions} />
+          <FilePreview file={file} regions={[
+            ...result.stages.editing.regions,
+            ...result.stages.ai.regions.map((r) => ({ ...r, tone: 'ai' as const })),
+          ]} />
         </section>
 
         <section className="card">

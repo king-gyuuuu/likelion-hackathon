@@ -4,7 +4,8 @@ import type {
   CrossCheckResult,
   ExtractedDocument,
 } from "../../shared/api-types.js";
-import { analyze } from "./analysis/index.js";
+import { visionEvidence } from "./analysis/ai-vision.js";
+import { inspect, score } from "./analysis/index.js";
 import { runCrossChecks, summarize, type DocInput } from "./crosscheck.js";
 import { ExtractionError, type DocumentExtractor } from "./extraction/types.js";
 import type { Batch, Store, StoredFile } from "./store.js";
@@ -59,16 +60,17 @@ export class FileService {
     file.status = "analyzing";
     file.result = null;
     file.error = null;
+    file.inspection = null;
 
     withTimeout(
-      (signal) => readFile(file.path).then((buf) => analyze(buf, file.kind, signal)),
+      (signal) => readFile(file.path).then((buf) => inspect(buf, file.kind, signal)),
       controller,
       this.options.analysisTimeoutMs,
     )
-      .then((result) => {
+      .then((output) => {
         if (!this.store.isCurrent(file) || file.abort !== controller) return;
-        file.result = result;
-        file.status = "completed";
+        file.inspection = output;
+        this.finalize(file);
       })
       .catch((err: unknown) => {
         if (!this.store.isCurrent(file) || file.abort !== controller) return;
@@ -95,7 +97,10 @@ export class FileService {
     ex.abort = controller;
     ex.status = "running";
     ex.fields = null;
+    ex.aiTraces = null;
     ex.error = null;
+    // 3차 AI 판독이 끝날 때까지 파일은 검사 중으로 둔다
+    if (file.status === "completed") file.status = "analyzing";
 
     withTimeout(
       (signal) =>
@@ -105,10 +110,12 @@ export class FileService {
       controller,
       this.options.extractionTimeoutMs,
     )
-      .then((fields) => {
+      .then((out) => {
         if (!this.store.isCurrent(file) || ex.abort !== controller) return;
-        ex.fields = fields;
+        ex.fields = out.fields;
+        ex.aiTraces = out.aiTraces;
         ex.status = "completed";
+        this.finalize(file);
       })
       .catch((err: unknown) => {
         if (!this.store.isCurrent(file) || ex.abort !== controller) return;
@@ -124,10 +131,32 @@ export class FileService {
                     : "서류 내용을 읽지 못했어요. 다시 검사하거나 더 선명한 파일로 교체해 주세요.",
               };
         console.error(`[extraction] ${file.fileId} 실패:`, err);
+        this.finalize(file);
       })
       .finally(() => {
         if (ex.abort === controller) ex.abort = null;
       });
+  }
+
+  /**
+   * 서버 검사(2차·3차 AI 표시)와 Gemini 판독(1차 값·3차 AI 판독)이 모두 끝나면 결과를 합쳐 완료로 만든다.
+   * Gemini 가 꺼져 있거나 실패해도 서버 검사 결과로 완료하고, 그 사실을 3차 근거에 적는다.
+   */
+  private finalize(file: StoredFile): void {
+    if (!this.store.isCurrent(file) || file.status === "failed" || !file.inspection) return;
+    const ex = file.extraction;
+    if (ex.status === "pending" || ex.status === "running") {
+      file.status = "analyzing";
+      return;
+    }
+    const vision = visionEvidence({
+      enabled: this.crossCheckEnabled,
+      status: ex.status,
+      aiTraces: ex.aiTraces,
+      errorMessage: ex.error?.message ?? null,
+    });
+    file.result = score(file.inspection, vision);
+    file.status = "completed";
   }
 
   /** 실패한 단계만 다시 돌린다. 다시 돌릴 게 없으면 false */

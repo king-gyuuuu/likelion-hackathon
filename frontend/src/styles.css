@@ -529,3 +529,8 @@ a.stage-card .stage-card-head > svg:last-child { margin-left: auto; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* 3차 AI 판독이 지목한 위치 (2차 빨강과 구분되는 보라) */
+.region-ai { border-color: #7e57c2; background: rgba(126, 87, 194, 0.1); }
+.region-no-ai, .region-ai > .region-no { background: #7e57c2; }
+.region-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700; color: #5b3a99; background: #efe8fa; }

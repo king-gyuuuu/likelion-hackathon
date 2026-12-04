@@ -87,7 +87,7 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({ files, onRetryInspec
                   ) : isFail ? (
                     <button type="button" className="btn btn-sm" onClick={() => onRetryInspection(f.fileId)}><RefreshIcon size={14} /> 다시 검사</button>
                   ) : (
-                    <span className="muted">{f.status === '검사 중' ? '분석 중…' : '차례를 기다리는 중'}</span>
+                    <span className="muted">{f.status === '검사 중' ? 'AI 판독 포함 분석 중 · 보통 5~10초' : '차례를 기다리는 중'}</span>
                   )}
                 </div>
                 {isFail && (

@@ -1,4 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import type { AnalyzerOutput } from "./analysis/types.js";
+import type { AiTraces } from "./extraction/types.js";
 import type {
   AnalysisResult,
   ApiError,
@@ -23,6 +25,8 @@ export interface StoredFile {
   path: string;
   /** 2차 위조 판별 상태 */
   status: FileStatus;
+  /** 서버 검사 결과 (Gemini 판독과 합치기 전) */
+  inspection: AnalyzerOutput | null;
   result: AnalysisResult | null;
   error: ApiError | null;
   abort: AbortController | null;
@@ -30,6 +34,8 @@ export interface StoredFile {
   extraction: {
     status: ExtractionStatus;
     fields: ExtractedFields | null;
+    /** 3차 AI 판독 */
+    aiTraces: AiTraces | null;
     error: ApiError | null;
     abort: AbortController | null;
   };
