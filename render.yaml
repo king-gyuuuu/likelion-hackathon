@@ -1,0 +1,20 @@
+# Render Blueprint: 백엔드 API 서버 (무료 플랜)
+# Render 대시보드 → New → Blueprint → 이 레포 선택 → GEMINI_API_KEY 입력
+services:
+  - type: web
+    name: forgery-check-backend
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    # shared/ 폴더도 필요해서 레포 루트에서 backend 로 들어가 설치·실행한다
+    buildCommand: cd backend && npm ci
+    startCommand: cd backend && npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # 대시보드에서 직접 입력한다. 레포에는 넣지 않는다
+      - key: GEMINI_API_KEY
+        sync: false

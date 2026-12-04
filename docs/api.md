@@ -2,7 +2,7 @@
 
 프론트엔드와 백엔드가 같이 보는 문서예요. 타입은 [`shared/api-types.ts`](../shared/api-types.ts)를 그대로 import 해서 쓰세요. 필드를 바꿀 땐 그 파일과 이 문서를 같이 고쳐요.
 
-- 기본 주소: `http://localhost:4000`
+- 기본 주소: 로컬 `http://localhost:4000`, 배포 Render 주소 ([deploy.md](deploy.md) 참고). 프론트에서는 환경 변수로 받아 쓰세요.
 - 모든 응답은 JSON (원본 미리보기 제외)
 - 에러는 항상 `{ "error": { "code": "...", "message": "..." } }` 형태. `message`는 화면에 그대로 띄워도 되는 한국어 문장이에요.
 
