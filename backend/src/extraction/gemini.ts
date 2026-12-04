@@ -81,11 +81,38 @@ function toExtractionError(err: unknown): ExtractionError {
       );
     }
     if (err.status === 400 || err.status === 401 || err.status === 403) {
-      return new ExtractionError("Gemini API 키나 설정에 문제가 있어요. 서버 설정을 확인해 주세요.", { cause: err });
+      return new ExtractionError(
+        `Gemini API 키나 설정에 문제가 있어요. 서버 설정을 확인해 주세요. (Google 응답: ${googleReason(err)})`,
+        { cause: err },
+      );
     }
     if (err.status === 404) {
-      return new ExtractionError("설정한 Gemini 모델을 찾을 수 없어요. GEMINI_MODEL 값을 확인해 주세요.", { cause: err });
+      return new ExtractionError(
+        `설정한 Gemini 모델을 찾을 수 없어요. GEMINI_MODEL 값을 확인해 주세요. (Google 응답: ${googleReason(err)})`,
+        { cause: err },
+      );
     }
+    return new ExtractionError(
+      `서류 내용을 읽지 못했어요. 다시 검사해 주세요. (Google 응답: ${googleReason(err)})`,
+      { cause: err },
+    );
   }
   return new ExtractionError("서류 내용을 읽지 못했어요. 다시 검사하거나 더 선명한 파일로 교체해 주세요.", { cause: err });
+}
+
+/** Google 오류에서 원인만 짧게 뽑는다. 키처럼 보이는 문자열은 가린다 */
+export function googleReason(err: ApiError): string {
+  let text = err.message;
+  try {
+    const body = JSON.parse(err.message) as { error?: { code?: number; status?: string; message?: string } };
+    if (body.error) text = `${body.error.code ?? err.status} ${body.error.status ?? ""} ${body.error.message ?? ""}`;
+  } catch {
+    text = `${err.status} ${err.message}`;
+  }
+  return text
+    .replace(/AIza[\w-]{10,}/g, "[키 가림]")
+    .replace(/AQ\.[\w-]{10,}/g, "[키 가림]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
 }

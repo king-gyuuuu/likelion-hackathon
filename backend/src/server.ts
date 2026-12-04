@@ -22,7 +22,11 @@ await rm(UPLOAD_DIR, { recursive: true, force: true });
 await mkdir(UPLOAD_DIR, { recursive: true });
 
 // 서류 읽기(교차검증)는 Gemini API 를 쓴다. 키가 없으면 그 기능만 꺼진다
-const geminiKey = process.env.GEMINI_API_KEY?.trim();
+// 대시보드에 붙여 넣다 따라온 따옴표나 "GEMINI_API_KEY=" 앞부분은 떼어 낸다
+const geminiKey = process.env.GEMINI_API_KEY?.trim()
+  .replace(/^GEMINI_API_KEY\s*=\s*/, "")
+  .replace(/^["']|["']$/g, "")
+  .trim();
 const extractor = geminiKey ? new GeminiExtractor(geminiKey, process.env.GEMINI_MODEL?.trim() || undefined) : null;
 const store = new Store(UPLOAD_LIMITS.retentionMs);
 const service = new FileService(store, {

@@ -68,6 +68,18 @@ describe("Gemini 서류 읽기", () => {
     await expect(extractor.extract(pdfInput, new AbortController().signal)).rejects.toBeInstanceOf(ExtractionError);
   });
 
+  it("키 오류는 Google 이 알려 준 이유를 붙이되 키는 가린다", async () => {
+    const body = JSON.stringify({ error: { code: 400, status: "INVALID_ARGUMENT", message: "API key not valid: AIzaSyFAKEFAKEFAKEFAKE123" } });
+    const { extractor } = stubbed(async () => {
+      throw new ApiError({ message: body, status: 400 });
+    });
+    const err = await extractor.extract(pdfInput, new AbortController().signal).catch((e: ExtractionError) => e);
+    expect(err).toBeInstanceOf(ExtractionError);
+    expect((err as ExtractionError).userMessage).toContain("INVALID_ARGUMENT");
+    expect((err as ExtractionError).userMessage).toContain("[키 가림]");
+    expect((err as ExtractionError).userMessage).not.toContain("AIzaSy");
+  });
+
   it("무료 사용량 초과(429)는 알아듣기 쉬운 안내로 바꾼다", async () => {
     const { extractor } = stubbed(async () => {
       throw new ApiError({ message: "RESOURCE_EXHAUSTED", status: 429 });
