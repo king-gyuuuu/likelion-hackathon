@@ -1,5 +1,5 @@
-/* ───────── 시안 색 (theme.ts 가 <html data-theme="a|b"> 를 정한다) ───────── */
-:root, :root[data-theme='a'] {
+/* ───────── 색 (흰 배경 · 빨강 강조) ───────── */
+:root {
   --t-accent: #d6312e;        /* 1안: 빨강 */
   --t-accent-2: #e5483f;
   --t-accent-ink: #b0262a;    /* 흰 바탕 위 강조 글자 */
@@ -10,18 +10,6 @@
   --t-glow-2: rgba(214, 49, 46, 0.1);
   --t-cta-arrow: #ff7b72;
   --t-page: #ffffff;
-}
-:root[data-theme='b'] {
-  --t-accent: #e8d64d;        /* 2안: 노랑 (Manus 원안) */
-  --t-accent-2: #f1e466;
-  --t-accent-ink: #8f822b;
-  --t-accent-soft: #f8f6e9;
-  --t-accent-line: #e9e3b8;
-  --t-on-accent: #191b1a;
-  --t-glow: rgba(232, 214, 77, 0.8);
-  --t-glow-2: rgba(232, 214, 77, 0.18);
-  --t-cta-arrow: #e8d64d;
-  --t-page: #f6f5f1;
 }
 
 :root {
@@ -62,9 +50,6 @@ body { background: var(--t-page); }
 .site-header-cta, .home .site-header-cta { background: var(--site-ink); color: #fff; padding: 12px 17px; font-size: 11px; font-weight: 700; white-space: nowrap; transition: background 0.2s; }
 .site-header-cta span { color: var(--t-cta-arrow); margin-left: 15px; font-size: 14px; }
 .site-header-cta:hover { background: #333733; }
-.theme-switch { display: flex; border: 1px solid var(--line-2); }
-.theme-switch button { border: none; background: transparent; padding: 7px 10px; font: 600 11px var(--mono); color: #8a8c85; cursor: pointer; }
-.theme-switch button[aria-pressed='true'] { background: var(--site-ink); color: #fff; }
 
 /* ───────── 안쪽 화면 머리 ───────── */
 .site { min-height: 100vh; display: flex; flex-direction: column; }
@@ -90,7 +75,7 @@ body { background: var(--t-page); }
 .region > .region-no { top: -24px !important; }
 .hero-label, .tile-label { font-size: 12px; color: #73766e; }
 .hero-figure, .tile-value, .tile-split b, .stage-card-value, .batch-stats b { letter-spacing: -0.05em; }
-.btn, .chip, .pill, .icon-toggle, .btn-icon, .risk-badge, .status i, .theme-switch, .seg-bar, .seg-part, .breakdown-track, .breakdown-part, .finding, .finding-pts, .check, .outcome, .sev-tag, .src-tag, .stage-no, .notice, .verify-note, .dropzone, .file-glyph, .empty-icon, .dropzone-icon, .step-icon, .batch-avatar, .inline-alert, .modal, .evidence, .preview-frame, .fallback {
+.btn, .chip, .pill, .icon-toggle, .btn-icon, .risk-badge, .status i, .seg-bar, .seg-part, .breakdown-track, .breakdown-part, .finding, .finding-pts, .check, .outcome, .sev-tag, .src-tag, .stage-no, .notice, .verify-note, .dropzone, .file-glyph, .empty-icon, .dropzone-icon, .step-icon, .batch-avatar, .inline-alert, .modal, .evidence, .preview-frame, .fallback {
   border-radius: 2px !important;
 }
 .risk-icon, .region-no, .status i, .live i { border-radius: 50% !important; }

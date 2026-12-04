@@ -1,5 +1,5 @@
 // 메인(랜딩) 화면 — 히어로 · 특징 · 검사 과정 · 시작 안내
-// 디자인 원안: Manus 시안. 1안 = 흰 배경·빨강, 2안 = 검정 히어로·노랑(원안). 오른쪽 문서 위 스캔 라인이 위아래로 계속 움직인다.
+// 디자인 원안: Manus 시안을 흰 배경·빨강 강조로 옮김. 오른쪽 문서 위 스캔 라인이 위아래로 계속 움직인다.
 import { Link } from 'react-router-dom';
 import { SiteHeader } from '../components/SiteHeader';
 import './home.css';
@@ -49,7 +49,6 @@ export default function HomePage() {
 
       <main>
         <section className="home-hero">
-          <div className="home-glow" aria-hidden="true" />
           <div className="home-hero-content">
             <div className="home-eyebrow">
               <span className="home-dot" /> DOCUMENT INTEGRITY LAB <span className="home-eyebrow-line" /> 01 / 03

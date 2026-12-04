@@ -1,7 +1,5 @@
-// 메인·안쪽 화면 공통 머리글 (브랜드 · 메뉴 · 시안 전환 · 검사 시작)
-import { useState } from 'react';
+// 메인·안쪽 화면 공통 머리글 (브랜드 · 메뉴 · 검사 시작)
 import { Link, NavLink } from 'react-router-dom';
-import { currentTheme, setTheme, type Theme } from '../theme';
 
 const NAV = [
   { to: '/upload', label: '업로드' },
@@ -10,9 +8,6 @@ const NAV = [
 ];
 
 export function SiteHeader() {
-  const [theme, setLocal] = useState<Theme>(currentTheme);
-  const pick = (t: Theme) => { setTheme(t); setLocal(t); };
-
   return (
     <header className="site-header">
       <Link to="/" className="site-brand" aria-label="위조서류 탐지소 메인으로">
@@ -26,10 +21,6 @@ export function SiteHeader() {
         {NAV.map((n) => <NavLink key={n.to} to={n.to}>{n.label}</NavLink>)}
       </nav>
       <div className="site-header-right">
-        <div className="theme-switch" role="group" aria-label="디자인 시안">
-          <button type="button" aria-pressed={theme === 'a'} onClick={() => pick('a')}>1안</button>
-          <button type="button" aria-pressed={theme === 'b'} onClick={() => pick('b')}>2안</button>
-        </div>
         <Link to="/upload" className="site-header-cta">검사 시작 <span aria-hidden="true">↗</span></Link>
       </div>
     </header>
