@@ -21,35 +21,44 @@ export class GeminiExtractor implements DocumentExtractor {
   constructor(
     apiKey: string,
     readonly model = DEFAULT_GEMINI_MODEL,
+    /** 일시적인 오류일 때 다시 시도하기 전 기다리는 시간. 길이만큼 다시 시도한다 */
+    private readonly retryDelaysMs: number[] = [2_000, 5_000, 10_000],
   ) {
     this.ai = new GoogleGenAI({ apiKey });
   }
 
   async extract(input: ExtractionInput, signal: AbortSignal): Promise<ExtractedFields> {
+    const parts = await documentParts(input);
     let text: string | undefined;
-    try {
-      const response = await this.ai.models.generateContent({
-        model: this.model,
-        contents: [
-          {
-            role: "user",
-            parts: [
-              ...(await documentParts(input)),
-              { text: `파일 이름: ${input.originalName}\n이 서류의 값을 옮겨 적어 줘.` },
-            ],
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const response = await this.ai.models.generateContent({
+          model: this.model,
+          contents: [
+            {
+              role: "user",
+              parts: [...parts, { text: `파일 이름: ${input.originalName}\n이 서류의 값을 옮겨 적어 줘.` }],
+            },
+          ],
+          config: {
+            systemInstruction: EXTRACTION_INSTRUCTIONS,
+            responseMimeType: "application/json",
+            responseJsonSchema: RESPONSE_SCHEMA,
+            temperature: 0,
+            abortSignal: signal,
           },
-        ],
-        config: {
-          systemInstruction: EXTRACTION_INSTRUCTIONS,
-          responseMimeType: "application/json",
-          responseJsonSchema: RESPONSE_SCHEMA,
-          temperature: 0,
-          abortSignal: signal,
-        },
-      });
-      text = response.text;
-    } catch (err) {
-      throw toExtractionError(err);
+        });
+        text = response.text;
+        break;
+      } catch (err) {
+        // 모델이 붐빌 때(503 등)는 잠깐 기다렸다 다시 시도한다
+        const delay = this.retryDelaysMs[attempt];
+        if (isTransient(err) && delay !== undefined && !signal.aborted) {
+          await wait(delay, signal);
+          continue;
+        }
+        throw toExtractionError(err);
+      }
     }
 
     if (!text) throw new ExtractionError("AI가 서류 내용을 돌려주지 않았어요. 다시 검사해 주세요.");
@@ -72,6 +81,22 @@ async function documentParts(input: ExtractionInput): Promise<Part[]> {
   return [{ inlineData: { mimeType: input.mimeType, data: input.buf.toString("base64") } }];
 }
 
+/** 서버 과부하·일시 오류. 사용량 초과(429)는 다시 시도해도 소용없어 빼고, 네트워크 오류는 포함 */
+function isTransient(err: unknown): boolean {
+  if (err instanceof ApiError) return err.status >= 500;
+  return err instanceof TypeError; // fetch 연결 실패
+}
+
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    }, { once: true });
+  });
+}
+
 function toExtractionError(err: unknown): ExtractionError {
   if (err instanceof ApiError) {
     if (err.status === 429) {
@@ -89,6 +114,12 @@ function toExtractionError(err: unknown): ExtractionError {
     if (err.status === 404) {
       return new ExtractionError(
         `설정한 Gemini 모델을 찾을 수 없어요. GEMINI_MODEL 값을 확인해 주세요. (Google 응답: ${googleReason(err)})`,
+        { cause: err },
+      );
+    }
+    if (err.status >= 500) {
+      return new ExtractionError(
+        `Gemini 서버가 붐벼서 여러 번 다시 시도했지만 읽지 못했어요. 잠시 뒤 "다시 검사"를 눌러 주세요. (Google 응답: ${googleReason(err)})`,
         { cause: err },
       );
     }

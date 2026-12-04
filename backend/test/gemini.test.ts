@@ -8,7 +8,7 @@ type Call = { model: string; contents: { parts: Record<string, unknown>[] }[]; c
 
 /** 실제 Google 호출 대신 generateContent 를 바꿔 끼운다 */
 function stubbed(reply: (call: Call) => Promise<{ text?: string }>) {
-  const extractor = new GeminiExtractor("test-key", "gemini-test");
+  const extractor = new GeminiExtractor("test-key", "gemini-test", [1, 1]);
   const calls: Call[] = [];
   (extractor as unknown as { ai: { models: { generateContent: (c: Call) => Promise<unknown> } } }).ai.models.generateContent =
     async (call: Call) => {
@@ -78,6 +78,33 @@ describe("Gemini 서류 읽기", () => {
     expect((err as ExtractionError).userMessage).toContain("INVALID_ARGUMENT");
     expect((err as ExtractionError).userMessage).toContain("[키 가림]");
     expect((err as ExtractionError).userMessage).not.toContain("AIzaSy");
+  });
+
+  it("모델이 붐비면(503) 다시 시도해서 읽어 낸다", async () => {
+    let n = 0;
+    const { extractor, calls } = stubbed(async () => {
+      if (++n < 3) throw new ApiError({ message: "UNAVAILABLE", status: 503 });
+      return { text: JSON.stringify(fields({ docType: "transcript" })) };
+    });
+    const result = await extractor.extract(pdfInput, new AbortController().signal);
+    expect(result.docType).toBe("transcript");
+    expect(calls).toHaveLength(3);
+  });
+
+  it("다시 시도 횟수를 넘기면 붐빈다는 안내로 실패한다", async () => {
+    const { extractor, calls } = stubbed(async () => {
+      throw new ApiError({ message: "UNAVAILABLE", status: 503 });
+    });
+    await expect(extractor.extract(pdfInput, new AbortController().signal)).rejects.toThrow("붐벼서");
+    expect(calls).toHaveLength(3); // 처음 1번 + 다시 시도 2번
+  });
+
+  it("사용량 초과(429)는 다시 시도하지 않는다", async () => {
+    const { extractor, calls } = stubbed(async () => {
+      throw new ApiError({ message: "RESOURCE_EXHAUSTED", status: 429 });
+    });
+    await expect(extractor.extract(pdfInput, new AbortController().signal)).rejects.toThrow();
+    expect(calls).toHaveLength(1);
   });
 
   it("무료 사용량 초과(429)는 알아듣기 쉬운 안내로 바꾼다", async () => {
