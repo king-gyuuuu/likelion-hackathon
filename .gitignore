@@ -4,3 +4,6 @@ node_modules/
 .env.*
 __pycache__/
 .venv/
+dist/
+!.env.example
+*.tsbuildinfo
