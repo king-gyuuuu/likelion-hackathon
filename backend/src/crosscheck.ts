@@ -441,7 +441,12 @@ function sameOrg(a: string | null, b: string | null): boolean {
     s.toLowerCase().replace(/\(주\)|㈜|주식회사|co\.,?\s*ltd\.?|inc\.?|corp\.?|[\s.,()-]/g, "");
   const x = n(a);
   const y = n(b);
-  return x.length > 0 && y.length > 0 && (x.includes(y) || y.includes(x));
+  if (x.length > 0 && y.length > 0 && (x.includes(y) || y.includes(x))) return true;
+  // 단어 순서만 다른 경우: "Engineer Information Processing" = "Information Processing Engineer"
+  const words = (s: string) =>
+    s.toLowerCase().split(/[^0-9a-z가-힣]+/).filter(Boolean).sort().join(" ");
+  const wa = words(a);
+  return wa.includes(" ") && wa === words(b);
 }
 
 function normScore(s: string | null): string {

@@ -226,8 +226,8 @@ export async function copyMove(buf: Buffer): Promise<AnalyzerOutput> {
       width: Math.min(1 - clamp01(bx / width), w / width),
       height: Math.min(1 - clamp01(by / height), h / height),
     });
-    regions.push({ ...box(x0, y0), reason: "이 부분과 똑같은 모양이 다른 곳에도 있어요 (원본 위치)." });
-    regions.push({ ...box(x0 + sx, y0 + sy), reason: "이 부분과 똑같은 모양이 다른 곳에도 있어요 (복제된 위치)." });
+    regions.push({ ...box(x0, y0), reason: "똑같은 모양이 있는 곳 (2곳 중 1). 어느 쪽이 원본인지는 직접 확인해 주세요." });
+    regions.push({ ...box(x0 + sx, y0 + sy), reason: "똑같은 모양이 있는 곳 (2곳 중 2). 어느 쪽이 원본인지는 직접 확인해 주세요." });
   }
   if (regions.length === 0) return EMPTY;
 
