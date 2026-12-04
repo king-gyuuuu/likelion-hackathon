@@ -96,7 +96,13 @@ interface MockResult {
   explanations: MockFinding[];
   regions: SuspiciousRegion[];
   /** 3차(AI) 판별. 없으면 위조 가능성 낮음 */
-  ai?: { verdict: Verdict; confidence: number; riskScore: number; explanations: MockFinding[] };
+  ai?: {
+    verdict: Verdict;
+    confidence: number;
+    riskScore: number;
+    explanations: MockFinding[];
+    regions?: SuspiciousRegion[];
+  };
 }
 
 function riskLevelOf(score: number): RiskLevel {
@@ -124,7 +130,7 @@ function complete(f: StoredFile, r: MockResult) {
     explanations: (r.ai?.explanations ?? [
       { code: 'AI_NO_TRACE', severity: 'info', source: 'metadata', message: 'AI로 만들거나 고친 흔적을 찾지 못했어요.' },
     ]).map((e) => ({ ...e, stage: 'ai' as const })),
-    regions: [],
+    regions: r.ai?.regions ?? [],
   };
   // 둘 중 하나라도 위조 의심이면 종합도 위조 의심 (shared/api-types.ts 설명과 같게)
   const suspected = editing.verdict === 'suspected' || ai.verdict === 'suspected';

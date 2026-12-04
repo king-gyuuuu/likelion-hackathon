@@ -75,6 +75,9 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
                   <div className="file-meta">
                     {item.category} · 업로드 {item.uploadedAt}
                   </div>
+                  {item.status === '검사 중' && (
+                    <div className="file-ai-status">AI 판독 포함 검사 중 · 보통 5~10초 걸릴 수 있습니다.</div>
+                  )}
                 </div>
 
                 <div className="file-actions">

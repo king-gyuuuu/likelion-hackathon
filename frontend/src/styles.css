@@ -143,6 +143,7 @@ button { font: inherit; color: inherit; }
 .preview-canvas { position: relative; width: 100%; max-width: 520px; line-height: 0; }
 .preview-canvas img { width: 100%; height: auto; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
 .region { position: absolute; border: 3px solid #e53935; border-radius: 4px; background: rgba(229, 57, 53, 0.08); }
+.region-ai { border-color: #7e57c2; background: rgba(126, 87, 194, 0.1); }
 .region-label {
   position: absolute; top: -26px; left: -3px; line-height: 1.5;
   background: #e53935; color: #fff; font-size: 12px; padding: 1px 8px; border-radius: 4px; white-space: nowrap;
@@ -406,6 +407,11 @@ button { font: inherit; color: inherit; }
 
 .page-container .file-meta {
   font-size: 11px;
+}
+
+.page-container .file-ai-status {
+  font-size: 11px;
+  color: #7043a3;
 }
 
 .page-container .file-actions {

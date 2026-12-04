@@ -7,6 +7,7 @@ import type { FileItem, SuspiciousRegion } from '../types/api';
 interface Props {
   file: FileItem;
   regions: SuspiciousRegion[];
+  regionTone?: 'ai';
 }
 
 type Preview =
@@ -40,7 +41,7 @@ async function renderPdf(blob: Blob, maxPages = 10): Promise<string[]> {
 const inRange = (r: SuspiciousRegion) =>
   r.x >= 0 && r.y >= 0 && r.width > 0 && r.height > 0 && r.x + r.width <= 1.0001 && r.y + r.height <= 1.0001;
 
-export function FilePreview({ file, regions }: Props) {
+export function FilePreview({ file, regions, regionTone }: Props) {
   const [preview, setPreview] = useState<Preview>({ kind: 'loading' });
   const [pageNo, setPageNo] = useState(() => regions.find(inRange)?.page ?? 1);
 
@@ -90,7 +91,7 @@ export function FilePreview({ file, regions }: Props) {
             onError={() => setPreview({ kind: 'none' })} />
           {pageRegions.map((r, i) => (
             // 좌표는 0~1 비율이라 미리보기 크기에 그대로 맞는다.
-            <div key={i} className="region" title={r.reason}
+            <div key={i} className={`region${regionTone === 'ai' ? ' region-ai' : ''}`} title={r.reason}
               style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.width * 100}%`, height: `${r.height * 100}%` }} />
           ))}
         </div>
@@ -111,7 +112,7 @@ export function FilePreview({ file, regions }: Props) {
 
       <p className="muted small">
         {regions.length > 0
-          ? '붉은 테두리로 표시된 부분이 분석기가 지목한 의심 위치입니다. 테두리에 마우스를 올리면 이유가 보입니다.'
+          ? '색 테두리로 표시된 부분이 분석기가 지목한 의심 위치입니다. 테두리에 마우스를 올리면 이유가 보입니다.'
           : '이 파일에서 분석기가 위치를 지목한 의심 영역은 없습니다.'}
       </p>
       {pageRegions.length > 0 && (

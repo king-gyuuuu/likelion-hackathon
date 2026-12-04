@@ -22,8 +22,9 @@ export const SOURCE_LABEL: Record<EvidenceSource, string> = {
   metadata: '생성·수정 기록',
   structure: '파일 구조',
   font: '글꼴',
-  ela: '압축 흔적(보조)',
+  ela: '픽셀 분석',
   exif: '사진 정보',
+  ai_vision: 'AI 판독',
 };
 
 export const SEVERITY_LABEL: Record<Severity, string> = {

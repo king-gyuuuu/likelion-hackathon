@@ -114,6 +114,8 @@ function ResultView({ file, result }: { file: FileItem; result: AnalysisResult }
           title="3차 AI 생성·수정 흔적"
           stage={result.stages.ai}
           file={file}
+          showPreview
+          regionTone="ai"
         />
       </div>
     </>
@@ -125,11 +127,13 @@ function StageResultView({
   stage,
   file,
   showPreview = false,
+  regionTone,
 }: {
   title: string;
   stage: StageResult;
   file: FileItem;
   showPreview?: boolean;
+  regionTone?: 'ai';
 }) {
   const riskScore = Math.max(0, Math.min(100, stage.riskScore));
 
@@ -139,7 +143,7 @@ function StageResultView({
       {showPreview && (
         <>
           <h3 className="section-title">의심 영역 미리보기</h3>
-          <FilePreview file={file} regions={stage.regions} />
+          <FilePreview file={file} regions={stage.regions} regionTone={regionTone} />
         </>
       )}
 
